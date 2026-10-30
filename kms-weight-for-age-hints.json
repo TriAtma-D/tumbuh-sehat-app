@@ -1,0 +1,175 @@
+{
+  "schemaVersion": "1.0.0",
+  "indicator": "weight_for_age",
+  "sex": "male",
+  "ageRange": {
+    "min": 0,
+    "max": 24,
+    "unit": "months"
+  },
+  "mvpAgeRange": {
+    "min": 0,
+    "max": 12,
+    "unit": "months"
+  },
+  "source": {
+    "title": "Buku KIA 2024",
+    "page": 67,
+    "chart": "Kartu Menuju Sehat untuk Laki-Laki 0-2 Tahun",
+    "standard": "Permenkes Nomor 2 Tahun 2020 tentang Standar Antropometri Anak"
+  },
+  "lines": [
+    {
+      "id": "plus_3_sd",
+      "label": "+3 SD",
+      "zScore": 3,
+      "color": "black",
+      "meaning": "Uppermost reference boundary.",
+      "hint": "Weight is far above the age reference. Recheck the measurement and consult a health professional."
+    },
+    {
+      "id": "plus_2_sd",
+      "label": "+2 SD",
+      "zScore": 2,
+      "color": "black",
+      "meaning": "High weight-for-age reference curve.",
+      "hint": "Weight is above the normal range. Confirm growth and nutritional status with a health professional."
+    },
+    {
+      "id": "plus_1_sd",
+      "label": "+1 SD",
+      "zScore": 1,
+      "color": "orange",
+      "meaning": "Upper boundary of normal weight-for-age; measurements above this line indicate risk of excess weight-for-age.",
+      "hint": "Above the orange line: risk of excess weight-for-age. Please consult your Posyandu or Puskesmas."
+    },
+    {
+      "id": "median",
+      "label": "0 SD",
+      "zScore": 0,
+      "color": "green",
+      "meaning": "Median reference for the baby's age and sex.",
+      "hint": "This is the median reference, not a required target. Your baby's growth trend matters more than one measurement."
+    },
+    {
+      "id": "minus_1_sd",
+      "label": "-1 SD",
+      "zScore": -1,
+      "color": "black",
+      "meaning": "Below the median but still within the normal range.",
+      "hint": "Below the median but still within the normal range. Continue regular monitoring."
+    },
+    {
+      "id": "minus_2_sd",
+      "label": "-2 SD",
+      "zScore": -2,
+      "color": "red",
+      "meaning": "Lower boundary of normal weight-for-age; measurements below this line indicate low weight-for-age.",
+      "hint": "Below the red line: low weight-for-age. Please consult your Posyandu or Puskesmas."
+    },
+    {
+      "id": "minus_3_sd",
+      "label": "-3 SD",
+      "zScore": -3,
+      "color": "black",
+      "meaning": "Lower severe reference boundary; measurements below this line indicate severely low weight-for-age.",
+      "hint": "Weight is severely below the age reference. Prompt assessment by a health professional is recommended."
+    }
+  ],
+  "classifications": [
+    {
+      "id": "severely_low_weight_for_age",
+      "label": "Severely low weight-for-age",
+      "rule": {
+        "operator": "<",
+        "zScore": -3
+      }
+    },
+    {
+      "id": "low_weight_for_age",
+      "label": "Low weight-for-age",
+      "rule": {
+        "minZScore": -3,
+        "maxZScore": -2,
+        "minInclusive": true,
+        "maxInclusive": false
+      }
+    },
+    {
+      "id": "normal_weight_for_age",
+      "label": "Normal weight-for-age",
+      "rule": {
+        "minZScore": -2,
+        "maxZScore": 1,
+        "minInclusive": true,
+        "maxInclusive": true
+      }
+    },
+    {
+      "id": "risk_of_excess_weight_for_age",
+      "label": "Risk of excess weight-for-age",
+      "rule": {
+        "operator": ">",
+        "zScore": 1
+      }
+    }
+  ],
+  "monthlyMinimumWeightGain": {
+    "abbreviation": "KBM",
+    "unit": "grams",
+    "usage": "Use when the direction of the growth curve is uncertain; not a standalone feeding target.",
+    "values": [
+      {
+        "ageStartMonths": 1,
+        "ageEndMonths": 1,
+        "grams": 800
+      },
+      {
+        "ageStartMonths": 2,
+        "ageEndMonths": 2,
+        "grams": 900
+      },
+      {
+        "ageStartMonths": 3,
+        "ageEndMonths": 3,
+        "grams": 800
+      },
+      {
+        "ageStartMonths": 4,
+        "ageEndMonths": 4,
+        "grams": 600
+      },
+      {
+        "ageStartMonths": 5,
+        "ageEndMonths": 5,
+        "grams": 500
+      },
+      {
+        "ageStartMonths": 6,
+        "ageEndMonths": 6,
+        "grams": 400
+      },
+      {
+        "ageStartMonths": 7,
+        "ageEndMonths": 9,
+        "grams": 300
+      },
+      {
+        "ageStartMonths": 10,
+        "ageEndMonths": 12,
+        "grams": 200
+      }
+    ]
+  },
+  "referralTriggers": [
+    "inadequate_weight_gain",
+    "weight_below_minus_2_sd",
+    "weight_above_plus_1_sd"
+  ],
+  "implementationNotes": [
+    "Calculate references using the baby's sex and exact age.",
+    "Do not use this male chart for female babies.",
+    "Do not diagnose obesity or overall malnutrition from weight-for-age alone.",
+    "Consider the growth trend across measurements rather than relying on a single point."
+  ]
+}

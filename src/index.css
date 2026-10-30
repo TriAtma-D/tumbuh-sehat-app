@@ -1,0 +1,55 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 60 14% 97%;
+    --foreground: 150 18% 17%;
+    --card: 0 0% 100%;
+    --card-foreground: 150 18% 17%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 150 18% 17%;
+    --primary: 158 37% 29%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 120 14% 93%;
+    --secondary-foreground: 150 18% 24%;
+    --muted: 120 8% 94%;
+    --muted-foreground: 140 4% 49%;
+    --accent: 120 14% 93%;
+    --accent-foreground: 150 18% 24%;
+    --destructive: 7 38% 50%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 110 9% 89%;
+    --input: 110 9% 89%;
+    --ring: 158 25% 50%;
+    --radius: 0.75rem;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  html,
+  body,
+  #root {
+    margin: 0;
+    min-width: 320px;
+    min-height: 100%;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+    overflow: hidden;
+    font-family: 'Avenir Next', 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  button,
+  a,
+  input,
+  textarea {
+    -webkit-tap-highlight-color: transparent;
+  }
+}
