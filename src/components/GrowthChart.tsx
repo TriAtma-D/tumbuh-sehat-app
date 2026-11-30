@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { useId, useRef, useState } from 'react'
 import { KMS_Z_SCORES, kmsWeightForAge } from '@/data/kmsWeightForAge'
 import { whoLengthForAge } from '@/data/whoLengthForAge'
 import type { BabyProfile, Measurement, Metric } from '@/types/growth'
@@ -33,6 +33,8 @@ const formatDate = (date: string) =>
 
 export default function GrowthChart({ measurements, metric, compact = false, profile }: GrowthChartProps) {
   const gradientId = useId().replace(/:/g, '')
+  const svgRef = useRef<SVGSVGElement>(null)
+  const [activeIndex, setActiveIndex] = useState<number | null>(null)
   const width = 340
   const height = compact ? 142 : 224
   const padding = compact
@@ -86,8 +88,35 @@ export default function GrowthChart({ measurements, metric, compact = false, pro
       [...kmsPoints].reverse().map((point) => `L ${point.x} ${point.ys[4]}`).join(' ') + ' Z'
     : undefined
 
+  // Tap/drag tracking: map the pointer to viewBox coords, snap to the nearest point by x-distance.
+  const pickPoint = (event: React.PointerEvent<SVGSVGElement>) => {
+    if (points.length === 0) return
+    const rect = svgRef.current!.getBoundingClientRect()
+    const x = ((event.clientX - rect.left) / rect.width) * width
+    let best = 0
+    points.forEach((point, index) => {
+      if (Math.abs(point.x - x) < Math.abs(points[best].x - x)) best = index
+    })
+    setActiveIndex(best)
+  }
+
+  const active = activeIndex !== null ? points[activeIndex] : undefined
+  const tipWidth = 88
+  const tipHeight = 32
+  const tipX = active ? Math.min(Math.max(active.x - tipWidth / 2, padding.left), width - padding.right - tipWidth) : 0
+  const tipY = active ? Math.min(Math.max(active.y - tipHeight - 20, 2), height - padding.bottom - tipHeight) : 0
+
   return (
-    <svg className="growth-chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${metric} measurement trend`}>
+    <svg
+      ref={svgRef}
+      className="growth-chart"
+      viewBox={`0 0 ${width} ${height}`}
+      role="img"
+      aria-label={`${metric} measurement trend`}
+      onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); pickPoint(event) }}
+      onPointerMove={(event) => { if (event.buttons > 0) pickPoint(event) }}
+      onPointerLeave={() => setActiveIndex(null)}
+    >
       <defs>
         <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stopColor="#14b8a6" stopOpacity="0.24" />
@@ -125,6 +154,35 @@ export default function GrowthChart({ measurements, metric, compact = false, pro
           <text x={kmsPoints[KMS_MAX_AGE].x} y={kmsPoints[KMS_MAX_AGE].ys[3] - 4} textAnchor="end" fontSize="8" fontWeight="700" fill={KMS_MEDIAN_COLOR}>Median</text>
           <text x={kmsPoints[0].x} y={kmsPoints[0].ys[1] + 11} textAnchor="start" fontSize="8" fontWeight="700" fill={KMS_LOW_COLOR}>-2 SD</text>
           <text x={kmsPoints[0].x} y={kmsPoints[0].ys[4] - 4} textAnchor="start" fontSize="8" fontWeight="700" fill={KMS_HIGH_COLOR}>+1 SD</text>
+        </g>
+      )}
+
+      {active && (
+        <g className="chart-crosshair">
+          <line
+            x1={0}
+            x2={0}
+            y1={padding.top}
+            y2={height - padding.bottom}
+            stroke="#0f766e"
+            strokeDasharray="3 4"
+            strokeWidth="1"
+            opacity="0.35"
+            style={{ transform: `translateX(${active.x}px)`, transition: 'transform 150ms ease-out' }}
+          />
+          <circle
+            cx={0}
+            cy={0}
+            r="6"
+            fill="#0f766e"
+            opacity="0.18"
+            style={{ transform: `translate(${active.x}px, ${active.y}px)`, transition: 'transform 150ms ease-out' }}
+          />
+          <g style={{ transform: `translate(${tipX}px, ${tipY}px)`, transition: 'transform 150ms ease-out' }}>
+            <rect width={tipWidth} height={tipHeight} rx="7" fill="#115e59" />
+            <text x={tipWidth / 2} y="13" textAnchor="middle" fontSize="8.5" fontWeight="700" fill="#fff">{formatDate(active.item.date)}</text>
+            <text x={tipWidth / 2} y="25" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#99f6e4">{active.item[metric].toFixed(1)} {metric === 'weight' ? 'kg' : 'cm'}</text>
+          </g>
         </g>
       )}
 

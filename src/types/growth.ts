@@ -20,3 +20,18 @@ export interface BabyProfile {
 export interface Baby extends BabyProfile {
   id: string
 }
+
+export interface MilestoneCheck {
+  id: string
+  date: string
+  bandIndex: number
+  answers: boolean[]
+  result: 'on-track' | 'consult' | 'in-progress'
+}
+
+export interface TumbuhExport {
+  app: 'tumbuh-sehat'
+  version: 1
+  exportedAt: string
+  babies: Array<Baby & { measurements: Measurement[]; milestones: MilestoneCheck[] }>
+}

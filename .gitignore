@@ -36,3 +36,6 @@ android/local.properties
 # Release artifacts (kept locally, not published)
 *.apk
 Buku_KIA_2024.pdf
+keystore.properties
+*.aab
+*-mapping.txt

@@ -1,0 +1,81 @@
+TUMBUH SEHAT - PROGRESS REPORT
+==============================
+Product  : Offline-first baby growth tracker (React web app + Android WebView shell)
+Package  : tumbuh_sehat_v03.myapp | minSdk 26 | targetSdk 36
+Latest   : v0.5.6 (Nov 25) + unreleased animation fix
+Source   : CHANGELOG.md + release artifacts in project root
+
+
+1. WORK BREAKDOWN STRUCTURE (STATUS)
+------------------------------------
+1  Project foundation ............................ DONE
+   1.1 React 19 + TS + Vite + Tailwind single-file offline build
+   1.2 Java Android WebView shell + Gradle wrapper + build scripts
+   1.3 Playwright validation suite + reproducible build-android.ps1
+
+2  Core tracking (v0.1 - v0.4.2) ................. DONE
+   2.1 Baby profile + multi-baby switching
+   2.2 Measurement add/edit/delete + history
+   2.3 WHO 2006 z-score charts (weight/length-for-age, 0-24 mo, sex-specific)
+   2.4 KMS normal band + referral highlights, mandatory onboarding
+
+3  Development tracking (v0.5.0 - v0.5.1) ........ DONE
+   3.1 Milestone checklist (KPSP-style bands, autosave, progress bars)
+   3.2 Baby avatars
+
+4  Release engineering (v0.5.2 - v0.5.5) ......... DONE
+   4.1 APK + AAB dual artifact pipeline
+   4.2 Package rename to tumbuh_sehat_v03.myapp + Google Asset Link fix
+   4.3 Release signing keystore + R8 minification + mapping file
+   4.4 API level 35 -> 36 (Play requirement)
+
+5  UX polish (v0.5.2 - v0.5.4 + unreleased) ...... DONE / PENDING RELEASE
+   5.1 Red down-arrow on weight/length decrements ......... shipped (v0.5.2)
+   5.2 Chart tap/drag crosshair with nearest tooltip ...... shipped (v0.5.4)
+   5.3 Crosshair animation smoothing ...................... built, unreleased
+
+6  Data portability (v0.5.6) ..................... DONE
+   6.1 JSON export (Android bridge + browser download)
+   6.2 JSON import with validation + confirm restore
+   6.3 Native WebView file chooser (onShowFileChooser)
+
+7  Verification & QA ............................. ONGOING
+   7.1 Automated suites (validate, trend labels, tooltip, import/export) - 4 green
+   7.2 Jev/TypeSafe visual + judgment checks .............. in use
+   7.3 Physical device testing (install, touch drag, file picker) - NOT DONE
+
+8  Governance .................................... PARTIAL
+   8.1 CHANGELOG.md + AGENTS.md session memory ............ done
+   8.2 Git commit of v0.5.x work .......................... NOT DONE (500+ lines
+                                                           uncommitted since v0.4.2)
+
+
+2. TIMELINE
+-----------
+Oct 28-30  Core app + WHO charts, committed as v0.4.2 (git HEAD 08d52be)
+Oct 31-Nov 2  Milestone feature + avatars -> v0.5.0, v0.5.1
+Nov 18     Trend-label fix -> v0.5.2; package rename + asset link -> v0.5.3;
+           first signed release AAB
+Nov 23     Chart crosshair tooltip -> v0.5.4
+Nov 25     API 36 + R8 -> v0.5.5; JSON import/export -> v0.5.6;
+           animation smoothing built
+Next       Device testing, Play upload of v0.5.6, git commit, v0.5.7 release
+
+
+3. KEY RISKS / OPEN ITEMS
+-------------------------
+1. Uncommitted work: 6 releases since the only git commit; one accident loses
+   it all. Highest-priority hygiene item.
+2. No physical-device verification: touch drag, file picker, and rendering
+   verified headless only.
+3. Release keystore exists only on this machine - needs backup or future
+   updates become impossible.
+4. Physical testing + Play submission remain the gate to "users can install it."
+
+
+4. SUGGESTED NEXT STEPS (in order)
+----------------------------------
+1. Commit everything as v0.5.6
+2. Device test pass
+3. Upload v0.5.6 AAB + mapping to Play Console
+4. Release v0.5.7 with the animation fix

@@ -2,21 +2,43 @@ plugins {
     id 'com.android.application'
 }
 
+def keystoreProps = new Properties()
+def keystoreFile = rootProject.file('keystore.properties')
+if (keystoreFile.exists()) {
+    keystoreFile.withInputStream { keystoreProps.load(it) }
+}
+
 android {
-    namespace 'com.tumbuh.growth'
-    compileSdk 35
+    namespace 'tumbuh_sehat_v03.myapp'
+    compileSdk 36
 
     defaultConfig {
-        applicationId 'com.tumbuh.growth'
+        applicationId 'tumbuh_sehat_v03.myapp'
         minSdk 26
-        targetSdk 35
-        versionCode 9
-        versionName '0.4.2'
+        targetSdk 36
+        versionCode 16
+        versionName '0.5.6'
+    }
+
+    signingConfigs {
+        release {
+            if (keystoreProps.containsKey('storeFile')) {
+                storeFile file(keystoreProps['storeFile'])
+                storePassword keystoreProps['storePassword']
+                keyAlias keystoreProps['keyAlias']
+                keyPassword keystoreProps['keyPassword']
+            }
+        }
     }
 
     buildTypes {
         release {
-            minifyEnabled false
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (keystoreProps.containsKey('storeFile')) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 

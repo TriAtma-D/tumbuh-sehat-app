@@ -1,0 +1,11 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "tumbuh_sehat_v03.myapp",
+      "sha256_cert_fingerprints":
+        ["EB:FC:DC:6E:0E:A6:9E:D3:74:50:1D:B0:4B:79:E1:7F:A1:76:97:5E:DF:AD:81:BA:CF:03:45:31:DF:D7:C6:D2"]
+    }
+  }
+]

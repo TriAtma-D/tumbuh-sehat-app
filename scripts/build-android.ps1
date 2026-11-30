@@ -11,11 +11,11 @@ $AndroidProject = Join-Path $ProjectRoot 'android'
 if (-not $JdkHome -or -not (Test-Path (Join-Path $JdkHome 'bin\java.exe'))) {
     throw 'JDK 17 was not found. Pass -JdkHome "C:\path\to\jdk-17" or set JAVA_HOME.'
 }
-if (-not $AndroidHome -or -not (Test-Path (Join-Path $AndroidHome 'platforms\android-35'))) {
-    throw 'Android SDK Platform 35 was not found. Pass -AndroidHome "C:\path\to\Android\Sdk" or set ANDROID_HOME.'
+if (-not $AndroidHome -or -not (Test-Path (Join-Path $AndroidHome 'platforms\android-36'))) {
+    throw 'Android SDK Platform 36 was not found. Pass -AndroidHome "C:\path\to\Android\Sdk" or set ANDROID_HOME.'
 }
-if (-not (Test-Path (Join-Path $AndroidHome 'build-tools\35.0.0'))) {
-    throw 'Android Build Tools 35.0.0 were not found in the supplied Android SDK.'
+if (-not (Test-Path (Join-Path $AndroidHome 'build-tools\36.1.0'))) {
+    throw 'Android Build Tools 36.1.0 were not found in the supplied Android SDK.'
 }
 
 $env:JAVA_HOME = [System.IO.Path]::GetFullPath($JdkHome)
@@ -39,19 +39,36 @@ try {
 
     Push-Location $AndroidProject
     try {
-        & .\gradlew.bat :app:assembleDebug
-        if ($LASTEXITCODE -ne 0) { throw 'Gradle assembleDebug failed.' }
+        & .\gradlew.bat :app:assembleDebug :app:bundleDebug :app:assembleRelease :app:bundleRelease
+        if ($LASTEXITCODE -ne 0) { throw 'Gradle build failed.' }
     }
     finally {
         Pop-Location
     }
 
     $BuiltApk = Join-Path $AndroidProject 'app\build\outputs\apk\debug\app-debug.apk'
-    $DeliveredApk = Join-Path $ProjectRoot 'Tumbuh-v0.4.2-debug.apk'
+    $BuiltAab = Join-Path $AndroidProject 'app\build\outputs\bundle\debug\app-debug.aab'
+    $DeliveredApk = Join-Path $ProjectRoot 'Tumbuh-v0.5.6-debug.apk'
+    $DeliveredAab = Join-Path $ProjectRoot 'Tumbuh-v0.5.6-debug.aab'
+    $BuiltReleaseApk = Join-Path $AndroidProject 'app\build\outputs\apk\release\app-release.apk'
+    $BuiltReleaseAab = Join-Path $AndroidProject 'app\build\outputs\bundle\release\app-release.aab'
+    $DeliveredReleaseApk = Join-Path $ProjectRoot 'Tumbuh-v0.5.6-release.apk'
+    $DeliveredReleaseAab = Join-Path $ProjectRoot 'Tumbuh-v0.5.6-release.aab'
     Copy-Item -LiteralPath $BuiltApk -Destination $DeliveredApk -Force
-    $Hash = Get-FileHash -Algorithm SHA256 -LiteralPath $DeliveredApk
-    Write-Host "APK ready: $DeliveredApk"
-    Write-Host "SHA-256: $($Hash.Hash.ToLowerInvariant())"
+    Copy-Item -LiteralPath $BuiltAab -Destination $DeliveredAab -Force
+    Copy-Item -LiteralPath $BuiltReleaseApk -Destination $DeliveredReleaseApk -Force
+    Copy-Item -LiteralPath $BuiltReleaseAab -Destination $DeliveredReleaseAab -Force
+    # R8 mapping for Play Console crash deobfuscation (only exists when minify ran)
+    $Mapping = Join-Path $AndroidProject 'app\build\outputs\mapping\release\mapping.txt'
+    if (Test-Path $Mapping) {
+        Copy-Item -LiteralPath $Mapping -Destination (Join-Path $ProjectRoot 'Tumbuh-v0.5.6-mapping.txt') -Force
+    }
+
+    foreach ($Artifact in @($DeliveredApk, $DeliveredAab, $DeliveredReleaseApk, $DeliveredReleaseAab)) {
+        $Hash = Get-FileHash -Algorithm SHA256 -LiteralPath $Artifact
+        Write-Host "Ready: $Artifact"
+        Write-Host "SHA-256: $($Hash.Hash.ToLowerInvariant())"
+    }
 }
 finally {
     Pop-Location
