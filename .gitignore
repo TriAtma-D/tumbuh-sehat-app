@@ -39,3 +39,8 @@ Buku_KIA_2024.pdf
 keystore.properties
 *.aab
 *-mapping.txt
+
+# scratch
+reference/who-tables/_x/
+scripts/_fix.tmp.mjs
+scripts/_test-*.tmp.mjs

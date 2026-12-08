@@ -48,12 +48,12 @@ try {
 
     $BuiltApk = Join-Path $AndroidProject 'app\build\outputs\apk\debug\app-debug.apk'
     $BuiltAab = Join-Path $AndroidProject 'app\build\outputs\bundle\debug\app-debug.aab'
-    $DeliveredApk = Join-Path $ProjectRoot 'Tumbuh-v0.5.6-debug.apk'
-    $DeliveredAab = Join-Path $ProjectRoot 'Tumbuh-v0.5.6-debug.aab'
+    $DeliveredApk = Join-Path $ProjectRoot 'Tumbuh-v0.7.4-debug.apk'
+    $DeliveredAab = Join-Path $ProjectRoot 'Tumbuh-v0.7.4-debug.aab'
     $BuiltReleaseApk = Join-Path $AndroidProject 'app\build\outputs\apk\release\app-release.apk'
     $BuiltReleaseAab = Join-Path $AndroidProject 'app\build\outputs\bundle\release\app-release.aab'
-    $DeliveredReleaseApk = Join-Path $ProjectRoot 'Tumbuh-v0.5.6-release.apk'
-    $DeliveredReleaseAab = Join-Path $ProjectRoot 'Tumbuh-v0.5.6-release.aab'
+    $DeliveredReleaseApk = Join-Path $ProjectRoot 'Tumbuh-v0.7.4-release.apk'
+    $DeliveredReleaseAab = Join-Path $ProjectRoot 'Tumbuh-v0.7.4-release.aab'
     Copy-Item -LiteralPath $BuiltApk -Destination $DeliveredApk -Force
     Copy-Item -LiteralPath $BuiltAab -Destination $DeliveredAab -Force
     Copy-Item -LiteralPath $BuiltReleaseApk -Destination $DeliveredReleaseApk -Force
@@ -61,7 +61,7 @@ try {
     # R8 mapping for Play Console crash deobfuscation (only exists when minify ran)
     $Mapping = Join-Path $AndroidProject 'app\build\outputs\mapping\release\mapping.txt'
     if (Test-Path $Mapping) {
-        Copy-Item -LiteralPath $Mapping -Destination (Join-Path $ProjectRoot 'Tumbuh-v0.5.6-mapping.txt') -Force
+        Copy-Item -LiteralPath $Mapping -Destination (Join-Path $ProjectRoot 'Tumbuh-v0.7.4-mapping.txt') -Force
     }
 
     foreach ($Artifact in @($DeliveredApk, $DeliveredAab, $DeliveredReleaseApk, $DeliveredReleaseAab)) {

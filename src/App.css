@@ -3,19 +3,66 @@
 }
 
 :root {
-  --ink: #1c2b2a;
+  /* Theme palette (default). The dark theme overrides these — see [data-theme='dark']. */
+  --app-bg: #fafaf7;
+  --brand: #0f766e;
+  --brand-strong: #115e59;
+  --brand-bright: #14b8a6;
+  --brand-soft: #d3f2ed;
+  --ink: #1e3a38;
+  --ink-soft: #829087;
+  --accent: #f59e0b;
+  --card-bg: #ffffff;
+  --surface-soft: #fafdfc;
+  --track: #edf2f0;
+  --ink-brand: #134e4a;
+  --row-active: #eaf7f4;
+  --nav-bg: rgba(255, 255, 252, 0.94);
+
   --muted: #74807b;
-  --green: #0f766e;
-  --green-dark: #115e59;
+  --green: var(--brand);
+  --green-dark: var(--brand-strong);
   --green-soft: #ccfbf1;
-  --cream: #fafaf7;
+  --cream: var(--app-bg);
   --peach: #fda4af;
   --peach-soft: #ffe4e6;
   --line: #e5ebe8;
 }
 
+/* Dark theme palette (owner-provided):
+   bg #0D2F2E · primary #14B8A6 · primary dark #115E59 · primary soft #D3F2ED
+   accent #F59E0B · card/surface #1E3A38 */
+[data-theme='dark'] {
+  --app-bg: #0d2f2e;
+  --brand: #14b8a6;
+  --brand-strong: #115e59;
+  --brand-bright: #2dd4bf;
+  --brand-soft: #d3f2ed;
+  --ink: #e8f5f1;
+  --ink-soft: #a3c4bc;
+  --accent: #f59e0b;
+  --card-bg: #1e3a38;
+  --surface-soft: #16302e;
+  --track: #16302e;
+  --ink-brand: #d3f2ed;
+  --row-active: #24443f;
+  --nav-bg: rgba(22, 48, 46, 0.94);
+
+  --muted: #a3c4bc;
+  --green-soft: #1d423b;
+  --peach-soft: #43312c;
+  --line: #2b4a47;
+}
+
 * {
   box-sizing: border-box;
+  /* Theme switching: surfaces/icons/shadows cross-fade with the wallpaper (600ms).
+     Text fades faster and slightly delayed: with a simultaneous 600ms fade, text and
+     background luminance cross at the midpoint (gray-on-gray) and the text appears to
+     blink out. A short delayed color fade keeps contrast through the switch. */
+  transition: background-color 600ms ease-in-out, border-color 600ms ease-in-out,
+    fill 600ms ease-in-out, stroke 600ms ease-in-out, box-shadow 600ms ease-in-out,
+    color 250ms ease-in-out 150ms;
 }
 
 button,
@@ -43,10 +90,49 @@ textarea:focus-visible {
   overflow: hidden;
   padding-top: 0;
   padding-top: env(safe-area-inset-top);
-  background: #fafaf7;
+  background: var(--app-bg);
+}
+
+/* Decorative background: both theme wallpapers are stacked as two layers and
+   cross-faded on theme change (pure CSS, no JS timing). 40% opacity so they
+   never compete with text; height always fits the screen (top/bottom edges meet
+   the edges), left/right crop is fine for these wallpapers. */
+.app-shell::before,
+.app-shell::after {
+  content: '';
+  position: absolute;
+  z-index: 0; /* explicit: below .app-scroll (1) and all overlays (15/35/40) */
+  inset: 0;
+  background-size: auto 100%;
+  background-position: center;
+  background-repeat: no-repeat;
+  opacity: 0;
+  transition: opacity 600ms ease-in-out;
+  pointer-events: none;
+}
+
+.app-shell::before {
+  background-color: #f7fdf9; /* meadow sky */
+  background-image: var(--bg-meadow);
+  opacity: 0.4;
+}
+
+.app-shell::after {
+  background-color: #0d2f2e; /* night sky */
+  background-image: var(--bg-night);
+}
+
+[data-theme='dark'] .app-shell::before {
+  opacity: 0;
+}
+
+[data-theme='dark'] .app-shell::after {
+  opacity: 0.4;
 }
 
 .app-scroll {
+  position: relative; /* keep content above the background layer */
+  z-index: 1;
   flex: 1;
   min-height: 0;
   overflow-x: hidden;
@@ -112,8 +198,8 @@ textarea:focus-visible {
   border: 1px solid #e0e8e5;
   border-radius: 11px;
   outline: 0;
-  color: #1e3a38;
-  background: #fafdfc;
+  color: var(--ink);
+  background: var(--surface-soft);
   font-size: 11px;
 }
 
@@ -140,7 +226,7 @@ textarea:focus-visible {
 
 .brand {
   gap: 7px;
-  color: #134e4a;
+  color: var(--ink-brand);
   font-size: 20px;
   font-weight: 790;
   letter-spacing: -0.055em;
@@ -153,7 +239,7 @@ textarea:focus-visible {
   place-items: center;
   overflow: hidden;
   border-radius: 10px;
-  background: #fff;
+  background: var(--card-bg);
   transform: rotate(-3deg);
 }
 
@@ -178,7 +264,7 @@ textarea:focus-visible {
 
 .icon-button.soft {
   border: 1px solid #e4ebe7;
-  background: #fff;
+  background: var(--card-bg);
 }
 
 .icon-button.primary {
@@ -263,7 +349,7 @@ textarea:focus-visible {
   overflow: hidden;
   border: 1px solid rgba(255, 255, 255, 0.24);
   border-radius: 20px 20px 23px 23px;
-  background: #fff;
+  background: var(--card-bg);
   box-shadow: inset 0 5px 12px rgba(255, 255, 255, 0.22);
 }
 
@@ -344,7 +430,7 @@ textarea:focus-visible {
 
 .section-heading h3 {
   margin: 0;
-  color: #243b38;
+  color: var(--ink);
   font-size: 12px;
   font-weight: 720;
 }
@@ -373,7 +459,7 @@ textarea:focus-visible {
   padding: 13px;
   border: 1px solid var(--line);
   border-radius: 17px;
-  background: #fff;
+  background: var(--card-bg);
   text-align: left;
   cursor: pointer;
   box-shadow: 0 3px 12px rgba(15, 78, 74, 0.025);
@@ -396,7 +482,7 @@ textarea:focus-visible {
 }
 
 .mint {
-  color: #0f766e;
+  color: var(--brand);
   background: var(--green-soft);
 }
 
@@ -412,14 +498,14 @@ textarea:focus-visible {
 }
 
 .metric-card > strong {
-  color: #173b37;
+  color: var(--ink);
   font-size: 24px;
   font-weight: 690;
   letter-spacing: -0.045em;
 }
 
 .metric-card > strong small {
-  color: #78827b;
+  color: var(--ink-soft);
   font-size: 11px;
   font-weight: 550;
   letter-spacing: 0;
@@ -430,7 +516,7 @@ textarea:focus-visible {
   align-items: center;
   gap: 2px;
   margin-top: 7px;
-  color: #0d9488;
+  color: var(--brand);
   font-size: 8px;
   font-weight: 650;
 }
@@ -448,7 +534,7 @@ textarea:focus-visible {
 .card-surface {
   border: 1px solid var(--line);
   border-radius: 18px;
-  background: #fff;
+  background: var(--card-bg);
   box-shadow: 0 3px 12px rgba(15, 78, 74, 0.025);
 }
 
@@ -477,7 +563,7 @@ textarea:focus-visible {
   width: 100%;
   display: block;
   overflow: visible;
-  touch-action: pan-y; /* vertical page scroll still works; horizontal drags track the chart */
+  touch-action: none; /* pinch/pan gestures belong to the chart; scroll the screen by dragging outside it */
   cursor: crosshair;
 }
 
@@ -503,7 +589,7 @@ textarea:focus-visible {
   border: 1px dashed #b8c9bc;
   border-radius: 18px;
   color: var(--green);
-  background: #eaf7f4;
+  background: var(--row-active);
   cursor: pointer;
 }
 
@@ -523,8 +609,8 @@ textarea:focus-visible {
   padding: 7px 9px 9px;
   height: calc(76px + env(safe-area-inset-bottom, 0px));
   padding-bottom: calc(9px + env(safe-area-inset-bottom, 0px));
-  border-top: 1px solid rgba(224, 228, 221, 0.85);
-  background: rgba(255, 255, 252, 0.94);
+  border-top: 1px solid var(--line);
+  background: var(--nav-bg);
   backdrop-filter: blur(16px);
 }
 
@@ -572,7 +658,7 @@ textarea:focus-visible {
   height: 46px;
   display: grid;
   place-items: center;
-  border: 4px solid #fafaf7;
+  border: 4px solid var(--app-bg);
   border-radius: 16px;
   color: #fff;
   background: var(--green);
@@ -634,7 +720,7 @@ textarea:focus-visible {
   display: grid;
   place-items: center;
   border-radius: 14px;
-  color: #0f766e;
+  color: var(--brand);
   background: var(--green-soft);
 }
 
@@ -711,7 +797,7 @@ textarea:focus-visible {
   border: 1px solid #e0e8e5;
   border-radius: 11px;
   color: #859087;
-  background: #fafdfc;
+  background: var(--surface-soft);
 }
 
 .input-with-icon input,
@@ -720,7 +806,7 @@ textarea:focus-visible {
   flex: 1;
   border: 0;
   outline: 0;
-  color: #1e3a38;
+  color: var(--ink);
   background: transparent;
   font-size: 11px;
 }
@@ -751,7 +837,7 @@ textarea:focus-visible {
   gap: 4px;
   padding: 4px;
   border-radius: 11px;
-  background: #edf2f0;
+  background: var(--track);
 }
 
 .segmented-control button {
@@ -770,8 +856,8 @@ textarea:focus-visible {
 }
 
 .segmented-control button.active {
-  color: #0f766e;
-  background: #fff;
+  color: var(--brand);
+  background: var(--card-bg);
   font-weight: 650;
   box-shadow: 0 2px 6px rgba(19, 78, 74, 0.07);
 }
@@ -784,8 +870,8 @@ textarea:focus-visible {
   border: 1px solid #e0e8e5;
   border-radius: 11px;
   outline: 0;
-  color: #1e3a38;
-  background: #fafdfc;
+  color: var(--ink);
+  background: var(--surface-soft);
   font-size: 10px;
   line-height: 1.5;
 }
@@ -807,7 +893,7 @@ textarea:focus-visible {
 .form-tip svg,
 .privacy-note > svg {
   flex: 0 0 auto;
-  color: #0d9488;
+  color: var(--brand);
 }
 
 .form-tip p,
@@ -859,10 +945,10 @@ textarea:focus-visible {
 .filter-tabs button,
 .range-tabs button {
   padding: 7px 12px;
-  border: 1px solid #e2e9e6;
+  border: 1px solid var(--line);
   border-radius: 999px;
   color: #8c948d;
-  background: #fff;
+  background: var(--card-bg);
   font-size: 9px;
   cursor: pointer;
 }
@@ -884,7 +970,7 @@ textarea:focus-visible {
   padding: 14px;
   border: 1px solid var(--line);
   border-radius: 17px;
-  background: #fff;
+  background: var(--card-bg);
   box-shadow: 0 3px 12px rgba(15, 78, 74, 0.025);
 }
 
@@ -900,8 +986,8 @@ textarea:focus-visible {
   display: grid;
   place-items: center;
   border-radius: 12px;
-  color: #0f766e;
-  background: #d3f2ed;
+  color: var(--brand);
+  background: var(--brand-soft);
   font-size: 17px;
   font-weight: 680;
 }
@@ -913,7 +999,7 @@ textarea:focus-visible {
 
 .history-date strong {
   margin-bottom: 3px;
-  color: #2a4441;
+  color: var(--ink);
   font-size: 11px;
 }
 
@@ -929,24 +1015,24 @@ textarea:focus-visible {
   margin: 14px 0 11px;
   padding: 11px 12px;
   border-radius: 11px;
-  background: #f6faf8;
+  background: var(--surface-soft);
 }
 
 .history-values span {
   display: flex;
   align-items: center;
   gap: 4px;
-  color: #6d7f7a;
+  color: var(--ink-soft);
   font-size: 9px;
 }
 
 .history-values span svg {
   margin-right: 2px;
-  color: #0d9488;
+  color: var(--brand);
 }
 
 .history-values strong {
-  color: #33483d;
+  color: var(--ink);
   font-size: 13px;
 }
 
@@ -986,8 +1072,8 @@ textarea:focus-visible {
   padding: 0;
   border: 0;
   border-radius: 8px;
-  color: #5f736d;
-  background: #eef4f1;
+  color: var(--ink-soft);
+  background: var(--track);
   cursor: pointer;
 }
 
@@ -1001,7 +1087,7 @@ textarea:focus-visible {
   flex-direction: column;
   align-items: center;
   padding: 50px 25px;
-  color: #0d9488;
+  color: var(--brand);
   text-align: center;
 }
 
@@ -1026,7 +1112,7 @@ textarea:focus-visible {
   margin-bottom: 13px;
   padding: 4px;
   border-radius: 13px;
-  background: #eaf0ed;
+  background: var(--track);
 }
 
 .metric-switch button {
@@ -1044,8 +1130,8 @@ textarea:focus-visible {
 }
 
 .metric-switch button.active {
-  color: #0f766e;
-  background: #fff;
+  color: var(--brand);
+  background: var(--card-bg);
   font-weight: 650;
   box-shadow: 0 2px 7px rgba(19, 78, 74, 0.07);
 }
@@ -1069,13 +1155,13 @@ textarea:focus-visible {
 }
 
 .chart-card-header strong {
-  color: #143532;
+  color: var(--ink);
   font-size: 24px;
   letter-spacing: -0.04em;
 }
 
 .chart-card-header strong small {
-  color: #6d7f7a;
+  color: var(--ink-soft);
   font-size: 11px;
   font-weight: 500;
 }
@@ -1086,8 +1172,8 @@ textarea:focus-visible {
   gap: 4px;
   padding: 5px 8px;
   border-radius: 20px;
-  color: #0d9488;
-  background: #d3f2ed;
+  color: var(--brand);
+  background: var(--brand-soft);
   font-size: 8px;
   font-weight: 650;
 }
@@ -1122,7 +1208,7 @@ textarea:focus-visible {
   border: 1px solid #e3e7e0;
   border-radius: 999px;
   color: #8c948d;
-  background: #fff;
+  background: var(--card-bg);
   font-size: 9px;
   cursor: pointer;
 }
@@ -1209,7 +1295,7 @@ textarea:focus-visible {
 .dev-item small {
   display: block;
   margin-top: 2px;
-  color: #98a39e;
+  color: var(--ink-soft);
   font-size: 8.5px;
 }
 
@@ -1260,7 +1346,7 @@ textarea:focus-visible {
   gap: 9px;
   padding: 20px;
   border-radius: 21px;
-  background: #fff;
+  background: var(--card-bg);
   box-shadow: 0 18px 45px rgba(31, 48, 38, 0.2);
 }
 
@@ -1417,8 +1503,8 @@ textarea:focus-visible {
 }
 
 .range-tabs button.active {
-  color: #0f766e;
-  background: #d3f2ed;
+  color: var(--brand);
+  background: var(--brand-soft);
 }
 
 .trend-card {
@@ -1439,13 +1525,13 @@ textarea:focus-visible {
   flex: 0 0 auto;
   place-items: center;
   border-radius: 10px;
-  color: #0d9488;
+  color: var(--brand);
   background: #d3ebe6;
 }
 
 .trend-card h3 {
   margin: 1px 0 4px;
-  color: #33504c;
+  color: var(--ink);
   font-size: 10px;
 }
 
@@ -1530,8 +1616,13 @@ textarea:focus-visible {
   justify-content: center;
   flex: 0 0 auto;
   border-radius: 14px;
-  color: #115e59;
-  background: #fff;
+  color: var(--brand-strong);
+  background: var(--card-bg);
+}
+
+/* brand-strong (#115e59) is the owner's dark primary and disappears on the dark card */
+[data-theme='dark'] .visit-date-block {
+  color: var(--ink);
 }
 
 .visit-date-block span {
@@ -1624,7 +1715,7 @@ textarea:focus-visible {
 
 .setting-row strong {
   margin-bottom: 3px;
-  color: #33504c;
+  color: var(--ink);
   font-size: 10px;
 }
 
@@ -1643,7 +1734,7 @@ textarea:focus-visible {
 .privacy-note strong {
   display: block;
   margin: 0 0 3px;
-  color: #33504c;
+  color: var(--ink);
   font-size: 9px;
 }
 
@@ -1679,8 +1770,9 @@ textarea:focus-visible {
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: rgba(14, 55, 52, 0.42);
-  backdrop-filter: blur(4px);
+  /* no backdrop-filter: it breaks compositing over the background layer in
+     headless/old WebView Chromium (dialog rendered under page content) */
+  background: rgba(14, 55, 52, 0.55);
   animation: fade-in 160ms ease both;
 }
 
@@ -1694,7 +1786,7 @@ textarea:focus-visible {
   width: 100%;
   padding: 20px;
   border-radius: 21px;
-  background: #fff;
+  background: var(--card-bg);
   box-shadow: 0 18px 45px rgba(15, 59, 56, 0.2);
 }
 
@@ -1716,7 +1808,7 @@ textarea:focus-visible {
 .confirm-dialog h3,
 .profile-dialog h3 {
   margin: 0 0 6px;
-  color: #1e3a38;
+  color: var(--ink);
   font-size: 15px;
 }
 
@@ -1739,8 +1831,8 @@ textarea:focus-visible {
   padding: 10px;
   border: 0;
   border-radius: 10px;
-  color: #4b6660;
-  background: #edf2f0;
+  color: var(--ink-soft);
+  background: var(--track);
   font-size: 10px;
   font-weight: 650;
   cursor: pointer;
@@ -1798,7 +1890,7 @@ textarea:focus-visible {
 }
 
 .settings-card button.setting-row.active-baby {
-  background: #eaf7f4;
+  background: var(--row-active);
 }
 
 .settings-card button.setting-row.active-baby > svg:last-child {
@@ -1811,4 +1903,45 @@ textarea:focus-visible {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+.gizi-chip {
+  padding: 5px 10px;
+  border-radius: 20px;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.gizi-chip.good {
+  color: #15803d;
+  background: #dcfce7;
+}
+
+.gizi-chip.warn {
+  color: #b45309;
+  background: #fef3c7;
+}
+
+.gizi-chip.bad {
+  color: #dc2626;
+  background: #fee2e2;
+}
+
+.theme-dots {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.theme-dots i {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+.lang-flag {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
 }

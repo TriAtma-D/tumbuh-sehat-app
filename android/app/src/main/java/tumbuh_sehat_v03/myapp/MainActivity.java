@@ -15,6 +15,7 @@ import android.os.Environment;
 import android.provider.MediaStore;
 import android.view.View;
 import android.webkit.JavascriptInterface;
+import android.window.OnBackInvokedDispatcher;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebView;
@@ -82,6 +83,12 @@ public class MainActivity extends Activity {
 
         setContentView(webView);
         webView.loadUrl("file:///android_asset/index.html");
+
+        // Android 13+ predictive back bypasses onBackPressed(); route it to the same handler
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::goBackOrFinish);
+        }
     }
 
     @Override
@@ -97,13 +104,17 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void goBackOrFinish() {
+        if (webView != null && webView.canGoBack()) {
+            webView.goBack(); // fires popstate in the page: the app's back model handles it
+        } else {
+            finish();
+        }
+    }
+
     @Override
     public void onBackPressed() {
-        if (webView != null && webView.canGoBack()) {
-            webView.goBack();
-        } else {
-            super.onBackPressed();
-        }
+        goBackOrFinish();
     }
 
     @Override
@@ -125,6 +136,11 @@ public class MainActivity extends Activity {
                 ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
                 clipboard.setPrimaryClip(ClipData.newPlainText("Tumbuh growth summary", text));
             });
+        }
+
+        @JavascriptInterface
+        public void exitApp() {
+            runOnUiThread(MainActivity.this::finish);
         }
 
         @JavascriptInterface

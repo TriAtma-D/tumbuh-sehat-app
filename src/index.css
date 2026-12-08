@@ -26,6 +26,24 @@
     --radius: 0.75rem;
   }
 
+  /* Dark theme (owner palette) — mirrors the overrides in App.css */
+  [data-theme='dark'] {
+    --background: 178 57% 12%; /* #0D2F2E */
+    --foreground: 160 38% 92%; /* #E8F5F1 */
+    --card: 176 32% 17%; /* #1E3A38 */
+    --card-foreground: 160 38% 92%;
+    --popover: 176 32% 17%;
+    --popover-foreground: 160 38% 92%;
+    --primary: 174 72% 40%; /* #14B8A6 */
+    --secondary: 176 32% 17%;
+    --secondary-foreground: 160 38% 92%;
+    --accent: 38 92% 50%; /* #F59E0B */
+    --accent-foreground: 178 57% 12%;
+    --muted-foreground: 168 15% 62%; /* #8FB0A9 */
+    --border: 176 26% 23%;
+    --input: 176 26% 23%;
+  }
+
   * {
     @apply border-border;
   }

@@ -31,10 +31,15 @@ import {
   X,
 } from 'lucide-react'
 import GrowthChart from '@/components/GrowthChart'
+import bgMeadow from '@/assets/bg-meadow.jpg'
+import bgNight from '@/assets/bg-night.jpg'
+import WeightForHeightChart from '@/components/WeightForHeightChart'
+import { wfhCategory } from '@/data/whoWeightForHeight'
 import { demoProfile } from '@/data/demo'
-import { domainLabels, milestoneBands } from '@/data/milestones'
+import { domainLabels, domainLabelsEn, milestoneBands } from '@/data/milestones'
 import type { Baby as BabyRecord, BabyProfile, MeasurePosition, Measurement, Metric, MilestoneCheck, Screen, TumbuhExport } from '@/types/growth'
 import './App.css'
+import { localeFor, makeT, type Lang } from './i18n'
 
 type MeasurementForm = {
   id?: string
@@ -46,11 +51,11 @@ type MeasurementForm = {
 }
 
 const today = () => new Date().toISOString().slice(0, 10)
-const blankForm = (): MeasurementForm => ({
+const blankForm = (position: MeasurePosition = 'Lying down'): MeasurementForm => ({
   date: today(),
   weight: '',
   length: '',
-  position: 'Lying down',
+  position,
   notes: '',
 })
 
@@ -108,9 +113,9 @@ const asTumbuhExport = (value: unknown): TumbuhExport | null => {
   return babies.length > 0 ? { ...data, babies } : null
 }
 
-type GrowthMetric = Metric | 'development'
+type GrowthMetric = Metric | 'development' | 'wfh'
 
-const shortDate = (date: string) => new Intl.DateTimeFormat('en', {
+const shortDate = (date: string, lang: Lang) => new Intl.DateTimeFormat(localeFor(lang), {
   day: 'numeric', month: 'short',
 }).format(new Date(`${date}T12:00:00`))
 
@@ -122,7 +127,7 @@ const devBandForAge = (age: number) => {
   return index === -1 ? milestoneBands.length - 1 : index
 }
 
-function ageLabel(birthDate: string) {
+function ageLabel(birthDate: string, lang: Lang) {
   const birth = new Date(`${birthDate}T12:00:00`)
   const now = new Date()
   let months = (now.getFullYear() - birth.getFullYear()) * 12 + now.getMonth() - birth.getMonth()
@@ -131,9 +136,11 @@ function ageLabel(birthDate: string) {
   if (months >= 12) {
     const years = Math.floor(months / 12)
     const remaining = months % 12
-    return remaining ? `${years}y ${remaining}m` : `${years} year${years > 1 ? 's' : ''}`
+    return lang === 'id'
+      ? remaining ? `${years} th ${remaining} bln` : `${years} tahun`
+      : remaining ? `${years}y ${remaining}m` : `${years} year${years > 1 ? 's' : ''}`
   }
-  return `${months} month${months === 1 ? '' : 's'}`
+  return lang === 'id' ? `${months} bulan` : `${months} month${months === 1 ? '' : 's'}`
 }
 
 export default function App() {
@@ -149,6 +156,8 @@ export default function App() {
     return saved && list.some((baby) => baby.id === saved) ? saved : (list[0]?.id ?? '')
   })
   const profile = babies.find((baby) => baby.id === activeId) ?? demoProfile
+  // Child's age drives progressive features: 2-5 y charts and milestone bands appear at 24 months
+  const activeAgeMonths = Math.max(0, Math.floor(ageMonths(profile.birthDate, today())))
   const [measurements, setMeasurements] = useState<Measurement[]>(() =>
     loadMeasurements(activeId).sort((a, b) => a.date.localeCompare(b.date)),
   )
@@ -167,12 +176,31 @@ export default function App() {
   const [newBabyDraft, setNewBabyDraft] = useState<BabyProfile>({ name: '', birthDate: '', sex: 'Female' })
   const [babyDeleteOpen, setBabyDeleteOpen] = useState(false)
   const [toast, setToast] = useState('')
+  const [theme, setTheme] = useState<'default' | 'dark'>(() => (localStorage.getItem('tumbuh-theme') === 'dark' ? 'dark' : 'default'))
+  const [lang, setLang] = useState<Lang>(() => (localStorage.getItem('tumbuh-lang') === 'id' ? 'id' : 'en'))
+  const t = makeT(lang)
   const [importPayload, setImportPayload] = useState<TumbuhExport | null>(null)
   const importInputRef = useRef<HTMLInputElement>(null)
   const [nextVisit, setNextVisit] = useState('2026-11-06')
   const [chartInfoOpen, setChartInfoOpen] = useState(false)
 
   const latest = measurements[measurements.length - 1]
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    localStorage.setItem('tumbuh-theme', theme)
+  }, [theme])
+
+  useEffect(() => {
+    document.documentElement.lang = lang
+    localStorage.setItem('tumbuh-lang', lang)
+  }, [lang])
+
+  // both wallpapers ride along as CSS vars; the theme attribute cross-fades the layers
+  const shellStyle = {
+    '--bg-meadow': `url(${bgMeadow})`,
+    '--bg-night': `url(${bgNight})`,
+  } as React.CSSProperties
   const previous = measurements[measurements.length - 2]
   const weightDelta = latest && previous ? latest.weight - previous.weight : 0
   const lengthDelta = latest && previous ? latest.length - previous.length : 0
@@ -215,14 +243,55 @@ export default function App() {
     if (deleteId) { setDeleteId(null); return true }
     return false
   }
+  // Back model: every user navigation remembers the screen it came from; the hardware/
+  // browser back button pops one step toward Home. Revisiting a screen already in the
+  // trail (e.g. tapping the Home tab) truncates the trail there. Home is the floor:
+  // at Home with an empty trail, back is left alone so it exits the app.
+  const navTrail = useRef<Screen[]>([])
+  const lastNavScreen = useRef<Screen>('home')
+  const exitArmedUntil = useRef(0)
+  const exiting = useRef(false)
+  // the popstate listener is registered once; reach current values through refs
+  const tRef = useRef(t)
+  tRef.current = t
+  const toastRef = useRef(setToast)
+  toastRef.current = setToast
   useEffect(() => {
-    const onPopstate = (event: PopStateEvent) => {
+    const onPopstate = () => {
+      if (exiting.current) {
+        // browser fallback exit: consume our own entries until the initial one;
+        // the next physical back then leaves the page (Android exits via the bridge)
+        if ((window.history.state as { screen?: Screen } | null)?.screen) window.history.go(-1)
+        return
+      }
       if (closeTopModalRef.current()) {
         window.history.pushState({ screen: screenRef.current }, '')
         return
       }
+      const previous = navTrail.current.pop()
+      if (!previous) {
+        // Home is the floor: first back arms a short window with a notice,
+        // second back within the window leaves the app.
+        const now = Date.now()
+        if (now < exitArmedUntil.current) {
+          exiting.current = true
+          exitArmedUntil.current = 0
+          const bridge = (window as unknown as { TumbuhAndroid?: { exitApp?: () => void } }).TumbuhAndroid
+          if (bridge?.exitApp) {
+            bridge.exitApp()
+            return
+          }
+          if ((window.history.state as { screen?: Screen } | null)?.screen) window.history.go(-1)
+          return
+        }
+        exitArmedUntil.current = now + 2500
+        window.history.pushState({ screen: screenRef.current }, '')
+        toastRef.current(tRef.current('toast.exitPrompt'))
+        return
+      }
       handlingPopstate.current = true
-      setScreen((event.state as { screen?: Screen } | null)?.screen ?? 'home')
+      lastNavScreen.current = previous
+      setScreen(previous)
     }
     window.addEventListener('popstate', onPopstate)
     return () => window.removeEventListener('popstate', onPopstate)
@@ -231,12 +300,25 @@ export default function App() {
   useEffect(() => {
     if (firstScreenPush.current) {
       firstScreenPush.current = false
+      lastNavScreen.current = screen
+      // Sentinel entry: guarantees canGoBack() is true even on a cold start, so the
+      // Android hardware back always reaches the popstate handler (toast + double-back
+      // exit) instead of the activity finishing immediately.
+      window.history.pushState({ screen }, '')
       return
     }
     if (handlingPopstate.current) {
       handlingPopstate.current = false
       return
     }
+    if (screen === lastNavScreen.current) return // effect re-run (e.g. StrictMode), not a navigation
+    const at = navTrail.current.indexOf(screen)
+    if (at === -1) {
+      navTrail.current.push(lastNavScreen.current)
+    } else {
+      navTrail.current.length = at // revisit: drop every step above the target
+    }
+    lastNavScreen.current = screen
     window.history.pushState({ screen }, '')
   }, [screen])
 
@@ -250,7 +332,7 @@ export default function App() {
       length: String(measurement.length),
       position: measurement.position,
       notes: measurement.notes,
-    } : blankForm())
+    } : blankForm(activeAgeMonths >= 24 ? 'Standing' : 'Lying down'))
     setScreen('add')
   }
 
@@ -259,7 +341,7 @@ export default function App() {
     const weight = Number(form.weight)
     const length = Number(form.length)
     if (!form.date || !Number.isFinite(weight) || weight <= 0 || !Number.isFinite(length) || length <= 0) {
-      setFormError('Enter a date and valid weight and length values greater than zero.')
+      setFormError(t('add.formError'))
       return
     }
     const measurement: Measurement = {
@@ -272,7 +354,7 @@ export default function App() {
     }
     setMeasurements((current) => [...current.filter((item) => item.id !== measurement.id), measurement]
       .sort((a, b) => a.date.localeCompare(b.date)))
-    setToast(form.id ? 'Measurement updated' : 'Measurement saved')
+    setToast(form.id ? t('toast.measurement.updated') : t('toast.measurement.saved'))
     setScreen('history')
   }
 
@@ -280,7 +362,7 @@ export default function App() {
     if (!deleteId) return
     setMeasurements((current) => current.filter((item) => item.id !== deleteId))
     setDeleteId(null)
-    setToast('Measurement deleted')
+    setToast(t('toast.measurement.deleted'))
   }
 
   const completeOnboarding = (event: FormEvent) => {
@@ -291,7 +373,7 @@ export default function App() {
     setActiveId(baby.id)
     setMeasurements([])
     setOnboarded(true)
-    setToast('Profile saved')
+    setToast(t('toast.profile.saved'))
   }
 
   const exportAllData = () => {
@@ -306,7 +388,7 @@ export default function App() {
     const bridge = (window as unknown as { TumbuhAndroid?: { saveText?: (name: string, content: string) => void } }).TumbuhAndroid
     if (bridge?.saveText) {
       bridge.saveText(filename, text)
-      setToast('Backup saved')
+      setToast(t('toast.backup.saved'))
     } else {
       const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
       const link = document.createElement('a')
@@ -314,7 +396,7 @@ export default function App() {
       link.download = filename
       link.click()
       URL.revokeObjectURL(url)
-      setToast('Backup downloaded')
+      setToast(t('toast.backup.downloaded'))
     }
   }
 
@@ -323,12 +405,12 @@ export default function App() {
     try {
       parsed = JSON.parse(await file.text())
     } catch {
-      setToast('That file is not valid JSON')
+      setToast(t('toast.import.invalidJson'))
       return
     }
     const payload = asTumbuhExport(parsed)
     if (!payload) {
-      setToast('Not a Tumbuh Sehat backup file')
+      setToast(t('toast.import.notBackup'))
       return
     }
     setImportPayload(payload)
@@ -354,7 +436,7 @@ export default function App() {
       setMilestoneChecks(loadMilestones(target))
     }
     setImportPayload(null)
-    setToast('Backup imported')
+    setToast(t('toast.backup.imported'))
   }
 
   const switchBaby = (id: string) => {
@@ -365,10 +447,11 @@ export default function App() {
     setDevBandOverride(null)
     setScreen('home')
     setForm(blankForm())
+    if (metric === 'wfh') setMetric('weight')
     setDeleteId(null)
     setProfileOpen(false)
     setNewBabyOpen(false)
-    setToast('Switched baby profile')
+    setToast(t('toast.profile.switched'))
   }
 
   const removeBaby = () => {
@@ -386,7 +469,7 @@ export default function App() {
       setOnboardingDraft({ name: '', birthDate: '', sex: 'Female' })
       setOnboarded(false)
     }
-    setToast('Baby profile deleted')
+    setToast(t('toast.profile.deleted'))
   }
 
   const saveNewBaby = (event: FormEvent) => {
@@ -396,22 +479,22 @@ export default function App() {
     setBabies((current) => [...current, baby])
     setNewBabyOpen(false)
     switchBaby(baby.id)
-    setToast('Baby profile added')
+    setToast(t('toast.profile.added'))
   }
 
   if (!onboarded) {
     return (
-      <main className="app-shell onboarding-screen">
+      <main className="app-shell onboarding-screen" style={shellStyle}>
         <form className="onboarding-card card-surface" onSubmit={completeOnboarding}>
           <div className="brand"><span className="brand-mark"><img src="./logo.png" alt="" /></span><span>Tumbuh Sehat</span></div>
-          <div><h1>Welcome, Mama</h1><p>Set up your baby&apos;s profile to start tracking growth against the WHO reference.</p></div>
-          <label><span className="field-label">Baby&apos;s name</span><input value={onboardingDraft.name} onChange={(e) => setOnboardingDraft({ ...onboardingDraft, name: e.target.value })} placeholder="e.g. Ayla" /></label>
-          <div><span className="field-label">Sex</span>
-            <div className="segmented-control">{(['Female', 'Male'] as const).map((sex) => <button type="button" key={sex} className={onboardingDraft.sex === sex ? 'active' : ''} onClick={() => setOnboardingDraft({ ...onboardingDraft, sex })}>{onboardingDraft.sex === sex && <Check size={14} />}{sex}</button>)}</div>
+          <div><h1>{t('onboarding.welcome')}</h1><p>{t('onboarding.subtitle')}</p></div>
+          <label><span className="field-label">{t('field.babyName')}</span><input value={onboardingDraft.name} onChange={(e) => setOnboardingDraft({ ...onboardingDraft, name: e.target.value })} placeholder={t('field.babyName.placeholder')} /></label>
+          <div><span className="field-label">{t('field.sex')}</span>
+            <div className="segmented-control">{(['Female', 'Male'] as const).map((sex) => <button type="button" key={sex} className={onboardingDraft.sex === sex ? 'active' : ''} onClick={() => setOnboardingDraft({ ...onboardingDraft, sex })}>{onboardingDraft.sex === sex && <Check size={14} />}{sex === 'Female' ? t('sex.female') : t('sex.male')}</button>)}</div>
           </div>
-          <label><span className="field-label">Date of birth</span><input type="date" max={today()} value={onboardingDraft.birthDate} onChange={(e) => setOnboardingDraft({ ...onboardingDraft, birthDate: e.target.value })} /></label>
-          <button className="primary-button save-button" type="submit" disabled={!onboardingDraft.name.trim() || !onboardingDraft.birthDate}>Start tracking</button>
-          <p className="demo-note"><ShieldCheck size={12} /> Private by default · data stays on this device</p>
+          <label><span className="field-label">{t('field.dob')}</span><input type="date" max={today()} value={onboardingDraft.birthDate} onChange={(e) => setOnboardingDraft({ ...onboardingDraft, birthDate: e.target.value })} /></label>
+          <button className="primary-button save-button" type="submit" disabled={!onboardingDraft.name.trim() || !onboardingDraft.birthDate}>{t('onboarding.start')}</button>
+          <p className="demo-note"><ShieldCheck size={12} /> {t('onboarding.privateNote')}</p>
         </form>
       </main>
     )
@@ -421,96 +504,96 @@ export default function App() {
     <div className="screen-content home-screen">
       <div className="brand-row">
         <div className="brand"><span className="brand-mark"><img src="./logo.png" alt="" /></span><span>Tumbuh Sehat</span></div>
-        <button className="icon-button soft" onClick={() => setScreen('care')} aria-label="Open settings"><Bell size={19} /><span className="notification-dot" /></button>
+        <button className="icon-button soft" onClick={() => setScreen('care')} aria-label={t('aria.openSettings')}><Bell size={19} /><span className="notification-dot" /></button>
       </div>
 
       <div className="greeting-block">
-        <p>Good morning, Mama</p>
-        <h1>{profile.name}’s growth</h1>
+        <p>{t('home.greeting')}</p>
+        <h1>{t('home.growthOf', { name: profile.name })}</h1>
       </div>
 
       <section className="baby-hero">
         <div className="hero-orbit orbit-one" /><div className="hero-orbit orbit-two" />
         <div className="baby-avatar"><img src={profile.sex === 'Male' ? './avatars/male.png' : './avatars/female.png'} alt="" /></div>
         <div className="baby-hero-copy">
-          <div className="baby-name-row"><h2>{profile.name}</h2><span>{ageLabel(profile.birthDate)}</span></div>
-          <p>Little moments, steady growth.</p>
-          <div className="hero-checkin">Next check-in · {shortDate(nextVisit)}</div>
+          <div className="baby-name-row"><h2>{profile.name}</h2><span>{ageLabel(profile.birthDate, lang)}</span></div>
+          <p>{t('home.tagline')}</p>
+          <div className="hero-checkin">{t('home.nextCheckin', { date: shortDate(nextVisit, lang) })}</div>
         </div>
-        <button className="hero-edit" aria-label="Edit baby profile" onClick={() => { setProfileDraft(profile); setProfileOpen(true) }}><Pencil size={15} /></button>
+        <button className="hero-edit" aria-label={t('aria.editBabyProfile')} onClick={() => { setProfileDraft(profile); setProfileOpen(true) }}><Pencil size={15} /></button>
       </section>
 
       {latest ? (
         <>
-          <div className="section-heading"><h3>Latest measurements</h3><span>{shortDate(latest.date)}</span></div>
+          <div className="section-heading"><h3>{t('home.latestMeasurements')}</h3><span>{shortDate(latest.date, lang)}</span></div>
           <div className="metric-grid">
             <button className="metric-card" onClick={() => { setMetric('weight'); setScreen('growth') }}>
               <span className="metric-icon mint"><Scale size={18} /></span>
-              <span className="metric-label">Weight</span>
-              <strong>{latest.weight.toFixed(1)}<small> kg</small></strong>
-              <span className={`metric-delta${weightDelta < 0 ? ' down' : ''}`}>{weightDelta < 0 ? <TrendingDown size={12} /> : <TrendingUp size={12} />} {weightDelta >= 0 ? '+' : ''}{weightDelta.toFixed(1)} kg <em>since last</em></span>
+              <span className="metric-label">{t('metric.weight')}</span>
+              <strong>{latest.weight.toFixed(1)}<small> {t('unit.kg')}</small></strong>
+              <span className={`metric-delta${weightDelta < 0 ? ' down' : ''}`}>{weightDelta < 0 ? <TrendingDown size={12} /> : <TrendingUp size={12} />} {weightDelta >= 0 ? '+' : ''}{weightDelta.toFixed(1)} {t('unit.kg')} <em>{t('metric.sinceLast')}</em></span>
             </button>
             <button className="metric-card" onClick={() => { setMetric('length'); setScreen('growth') }}>
               <span className="metric-icon peach"><Ruler size={18} /></span>
-              <span className="metric-label">Length</span>
-              <strong>{latest.length.toFixed(1)}<small> cm</small></strong>
-              <span className={`metric-delta${lengthDelta < 0 ? ' down' : ''}`}>{lengthDelta < 0 ? <TrendingDown size={12} /> : <TrendingUp size={12} />} {lengthDelta >= 0 ? '+' : ''}{lengthDelta.toFixed(1)} cm <em>since last</em></span>
+              <span className="metric-label">{t('metric.length')}</span>
+              <strong>{latest.length.toFixed(1)}<small> {t('unit.cm')}</small></strong>
+              <span className={`metric-delta${lengthDelta < 0 ? ' down' : ''}`}>{lengthDelta < 0 ? <TrendingDown size={12} /> : <TrendingUp size={12} />} {lengthDelta >= 0 ? '+' : ''}{lengthDelta.toFixed(1)} {t('unit.cm')} <em>{t('metric.sinceLast')}</em></span>
             </button>
           </div>
 
           <section className="chart-preview card-surface">
-            <div className="section-heading"><div><h3>Growth journey</h3><p>Recorded weight over time</p></div><button className="text-link" onClick={() => { setMetric('weight'); setScreen('growth') }}>Details <ChevronRight size={13} /></button></div>
-            <GrowthChart measurements={measurements} metric="weight" compact profile={profile} />
+            <div className="section-heading"><div><h3>{t('home.growthJourney')}</h3><p>{t('home.recordedWeight')}</p></div><button className="text-link" onClick={() => { setMetric('weight'); setScreen('growth') }}>{t('home.details')} <ChevronRight size={13} /></button></div>
+            <GrowthChart measurements={measurements} metric="weight" compact profile={profile} lang={lang} />
           </section>
         </>
       ) : (
-        <button className="empty-card" onClick={() => openAdd()}><Plus size={22} /><strong>Add the first measurement</strong><span>Start {profile.name}’s growth record</span></button>
+        <button className="empty-card" onClick={() => openAdd()}><Plus size={22} /><strong>{t('home.addFirst')}</strong><span>{t('home.startRecord', { name: profile.name })}</span></button>
       )}
 
       <section className="next-visit-card">
-        <div className="visit-date-block"><span>{new Intl.DateTimeFormat('en', { month: 'short' }).format(new Date(`${nextVisit}T12:00:00`)).toUpperCase()}</span><strong>{new Date(`${nextVisit}T12:00:00`).getDate()}</strong></div>
-        <div><span className="eyebrow-light">MONTHLY CHECK-IN</span><h2>Posyandu visit</h2><p><Clock3 size={13} /> 09:00 · Bring KIA book</p></div>
-        <label className="reschedule-button"><CalendarDays size={15} /><input aria-label="Next visit date" type="date" value={nextVisit} onChange={(e) => setNextVisit(e.target.value)} /></label>
+        <div className="visit-date-block"><span>{new Intl.DateTimeFormat(localeFor(lang), { month: 'short' }).format(new Date(`${nextVisit}T12:00:00`)).toUpperCase()}</span><strong>{new Date(`${nextVisit}T12:00:00`).getDate()}</strong></div>
+        <div><span className="eyebrow-light">{t('home.monthlyCheckin')}</span><h2>{t('home.posyanduVisit')}</h2><p><Clock3 size={13} /> {t('home.visitHint')}</p></div>
+        <label className="reschedule-button"><CalendarDays size={15} /><input aria-label={t('home.visitDate.aria')} type="date" value={nextVisit} onChange={(e) => setNextVisit(e.target.value)} /></label>
       </section>
-      <p className="demo-note"><Info size={12} /> Not a medical assessment</p>
+      <p className="demo-note"><Info size={12} /> {t('home.disclaimer')}</p>
     </div>
   )
 
   const renderAdd = () => (
     <div className="screen-content form-screen">
       <div className="page-header">
-        <button className="icon-button soft" onClick={() => setScreen(previousScreen)} aria-label="Go back"><ChevronLeft size={21} /></button>
-        <div><h1>{form.id ? 'Edit measurement' : 'New measurement'}</h1><p>{form.id ? 'Update this growth record' : `Add to ${profile.name}’s growth record`}</p></div>
+        <button className="icon-button soft" onClick={() => setScreen(previousScreen)} aria-label={t('aria.goBack')}><ChevronLeft size={21} /></button>
+        <div><h1>{form.id ? t('add.editTitle') : t('add.newTitle')}</h1><p>{form.id ? t('add.editSubtitle') : t('add.newSubtitle', { name: profile.name })}</p></div>
         <span className="header-spacer" />
       </div>
 
       <form onSubmit={saveMeasurement} className="measurement-form">
         <section className="form-section card-surface">
-          <div className="form-section-title"><span>1</span><div><h3>Visit details</h3><p>When was {profile.name} measured?</p></div></div>
-          <label className="field-label">Measurement date</label>
+          <div className="form-section-title"><span>1</span><div><h3>{t('add.section1.title')}</h3><p>{t('add.section1.subtitle', { name: profile.name })}</p></div></div>
+          <label className="field-label">{t('field.measurementDate')}</label>
           <div className="input-with-icon"><CalendarDays size={17} /><input type="date" value={form.date} max={today()} onChange={(e) => setForm({ ...form, date: e.target.value })} /></div>
         </section>
 
         <section className="form-section card-surface">
-          <div className="form-section-title"><span>2</span><div><h3>Growth measurements</h3><p>Enter the values from the visit</p></div></div>
+          <div className="form-section-title"><span>2</span><div><h3>{t('add.section2.title')}</h3><p>{t('add.section2.subtitle')}</p></div></div>
           <div className="form-two-columns">
-            <label><span className="field-label">Weight</span><div className="unit-input"><Scale size={17} /><input inputMode="decimal" type="number" min="0" step="0.01" placeholder="0.0" value={form.weight} onChange={(e) => setForm({ ...form, weight: e.target.value })} /><b>kg</b></div></label>
-            <label><span className="field-label">Length / height</span><div className="unit-input"><Ruler size={17} /><input inputMode="decimal" type="number" min="0" step="0.1" placeholder="0.0" value={form.length} onChange={(e) => setForm({ ...form, length: e.target.value })} /><b>cm</b></div></label>
+            <label><span className="field-label">{t('field.weight')}</span><div className="unit-input"><Scale size={17} /><input inputMode="decimal" type="number" min="0" step="0.01" placeholder="0.0" value={form.weight} onChange={(e) => setForm({ ...form, weight: e.target.value })} /><b>{t('unit.kg')}</b></div></label>
+            <label><span className="field-label">{t('field.length')}</span><div className="unit-input"><Ruler size={17} /><input inputMode="decimal" type="number" min="0" step="0.1" placeholder="0.0" value={form.length} onChange={(e) => setForm({ ...form, length: e.target.value })} /><b>{t('unit.cm')}</b></div></label>
           </div>
-          <span className="field-label position-label">Measurement position</span>
+          <span className="field-label position-label">{t('field.position')}</span>
           <div className="segmented-control">
-            {(['Lying down', 'Standing'] as MeasurePosition[]).map((position) => <button type="button" key={position} className={form.position === position ? 'active' : ''} onClick={() => setForm({ ...form, position })}>{form.position === position && <Check size={14} />}{position}</button>)}
+            {(['Lying down', 'Standing'] as MeasurePosition[]).map((position) => <button type="button" key={position} className={form.position === position ? 'active' : ''} onClick={() => setForm({ ...form, position })}>{form.position === position && <Check size={14} />}{position === 'Lying down' ? t('position.lying') : t('position.standing')}</button>)}
           </div>
         </section>
 
         <section className="form-section card-surface">
-          <div className="form-section-title"><span>3</span><div><h3>Notes <em>Optional</em></h3><p>Add context for your next visit</p></div></div>
-          <textarea rows={3} placeholder="e.g. Measured at Posyandu" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+          <div className="form-section-title"><span>3</span><div><h3>{t('add.section3.title')} <em>{t('add.optional')}</em></h3><p>{t('add.section3.subtitle')}</p></div></div>
+          <textarea rows={3} placeholder={t('field.notes.placeholder')} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
         </section>
 
-        <div className="form-tip"><Stethoscope size={18} /><p>Use measurements from a Posyandu or health visit when possible. Accurate measuring technique matters.</p></div>
+        <div className="form-tip"><Stethoscope size={18} /><p>{t('add.tip')}</p></div>
         {formError && <p className="form-error" role="alert">{formError}</p>}
-        <button className="primary-button save-button" type="submit"><CheckCircle2 size={18} />{form.id ? 'Update measurement' : 'Save measurement'}</button>
+        <button className="primary-button save-button" type="submit"><CheckCircle2 size={18} />{form.id ? t('add.update') : t('add.save')}</button>
       </form>
     </div>
   )
@@ -521,26 +604,26 @@ export default function App() {
     return (
       <div className="screen-content history-screen">
         <div className="page-header simple">
-          <div><p>GROWTH RECORD</p><h1>Measurements</h1><span>{measurements.length} saved record{measurements.length === 1 ? '' : 's'}</span></div>
-          <button className="icon-button primary" onClick={() => openAdd()} aria-label="Add measurement"><Plus size={21} /></button>
+          <div><p>{t('history.eyebrow')}</p><h1>{t('history.title')}</h1><span>{t('history.count', { n: measurements.length, s: measurements.length === 1 ? '' : 's' })}</span></div>
+          <button className="icon-button primary" onClick={() => openAdd()} aria-label={t('aria.addMeasurement')}><Plus size={21} /></button>
         </div>
         <div className="filter-tabs">
-          <button className={historyFilter === 'all' ? 'active' : ''} onClick={() => setHistoryFilter('all')}>All records</button>
-          <button className={historyFilter === 'recent' ? 'active' : ''} onClick={() => setHistoryFilter('recent')}>Recent</button>
+          <button className={historyFilter === 'all' ? 'active' : ''} onClick={() => setHistoryFilter('all')}>{t('history.all')}</button>
+          <button className={historyFilter === 'recent' ? 'active' : ''} onClick={() => setHistoryFilter('recent')}>{t('history.recent')}</button>
         </div>
         {visibleRecords.length ? (
           <div className="history-list">
             {visibleRecords.map((item, index) => (
               <article className="history-card" key={item.id}>
-                <div className="history-date"><span>{new Date(`${item.date}T12:00:00`).getDate()}</span><div><strong>{new Intl.DateTimeFormat('en', { month: 'long' }).format(new Date(`${item.date}T12:00:00`))}</strong><small>{new Date(`${item.date}T12:00:00`).getFullYear()} · {item.position}</small></div></div>
-                <div className="history-values"><span><Scale size={15} /><strong>{item.weight.toFixed(1)}</strong> kg</span><i /><span><Ruler size={15} /><strong>{item.length.toFixed(1)}</strong> cm</span></div>
+                <div className="history-date"><span>{new Date(`${item.date}T12:00:00`).getDate()}</span><div><strong>{new Intl.DateTimeFormat(localeFor(lang), { month: 'long' }).format(new Date(`${item.date}T12:00:00`))}</strong><small>{new Date(`${item.date}T12:00:00`).getFullYear()} · {item.position === 'Lying down' ? t('position.lying') : t('position.standing')}</small></div></div>
+                <div className="history-values"><span><Scale size={15} /><strong>{item.weight.toFixed(1)}</strong> {t('unit.kg')}</span><i /><span><Ruler size={15} /><strong>{item.length.toFixed(1)}</strong> {t('unit.cm')}</span></div>
                 {item.notes && <p className="history-note">“{item.notes}”</p>}
-                <div className="history-actions"><span>{index === 0 && historyFilter === 'all' ? 'Latest record' : 'Growth record'}</span><div><button aria-label="Edit measurement" onClick={() => openAdd(item)}><Pencil size={15} /></button><button aria-label="Delete measurement" className="delete" onClick={() => setDeleteId(item.id)}><Trash2 size={15} /></button></div></div>
+                <div className="history-actions"><span>{index === 0 && historyFilter === 'all' ? t('history.latest') : t('history.record')}</span><div><button aria-label={t('aria.editMeasurement')} onClick={() => openAdd(item)}><Pencil size={15} /></button><button aria-label={t('aria.deleteMeasurement')} className="delete" onClick={() => setDeleteId(item.id)}><Trash2 size={15} /></button></div></div>
               </article>
             ))}
           </div>
         ) : (
-          <div className="empty-state"><ClipboardList size={35} /><h3>No measurements yet</h3><p>Add a record to begin tracking {profile.name}’s growth.</p><button className="primary-button" onClick={() => openAdd()}><Plus size={17} /> Add measurement</button></div>
+          <div className="empty-state"><ClipboardList size={35} /><h3>{t('history.empty.title')}</h3><p>{t('history.empty.body', { name: profile.name })}</p><button className="primary-button" onClick={() => openAdd()}><Plus size={17} /> {t('history.empty.cta')}</button></div>
         )}
       </div>
     )
@@ -548,7 +631,9 @@ export default function App() {
 
   const renderDevelopment = () => {
     const ageNow = Math.max(0, Math.floor(ageMonths(profile.birthDate, today())))
-    const bandIdx = devBandOverride ?? devBandForAge(ageNow)
+    // 2-6 y bands stay hidden until the child turns 2 (progressive disclosure)
+    const visibleBandIndexes = milestoneBands.map((_, index) => index).filter((index) => ageNow >= 24 || milestoneBands[index].maxAge <= 24)
+    const bandIdx = devBandOverride !== null && visibleBandIndexes.includes(devBandOverride) ? devBandOverride : devBandForAge(ageNow)
     const band = milestoneBands[bandIdx]
 
     // One check record per band; the checklist is always open and every tick autosaves
@@ -583,13 +668,13 @@ export default function App() {
     return (
       <div className="dev-panel">
         <div className="dev-band-tabs">
-          {milestoneBands.map((item, index) => (
-            <button key={item.rangeLabel} className={index === bandIdx ? 'active' : ''} onClick={() => setDevBandOverride(index)}>{item.rangeLabel}</button>
+          {visibleBandIndexes.map((index) => (
+            <button key={milestoneBands[index].rangeLabel} className={index === bandIdx ? 'active' : ''} onClick={() => setDevBandOverride(index)}>{milestoneBands[index].rangeLabel}</button>
           ))}
         </div>
 
         <section className="card-surface dev-progress-card">
-          <div className="section-heading"><div><h3>Progress · {band.rangeLabel}</h3><p>{ageNow} months old · ticks save automatically</p></div><span>{bandPercent}%</span></div>
+          <div className="section-heading"><div><h3>{t('dev.progress', { range: band.rangeLabel })}</h3><p>{t('dev.ageLine', { n: ageNow })}</p></div><span>{bandPercent}%</span></div>
           <div className="dev-progress-bar">
             <span className="dev-progress-seg" title={`${band.rangeLabel}: ${bandPercent}%`}>
               <span className="dev-progress-fill" style={{ width: `${bandPercent}%` }} />
@@ -605,15 +690,15 @@ export default function App() {
               .sort((a, b) => Number(answers[a.index] === true) - Number(answers[b.index] === true))
               .map(({ item, index }) => (
                 <div className={`dev-item ${answers[index] === true ? 'done' : ''}`} key={item.id}>
-                  <strong>{item.id}</strong>
-                  <small>{item.en}</small>
+                  <strong>{lang === 'id' ? item.id : item.en}</strong>
+                  <small>{lang === 'id' ? item.en : item.id}</small>
                   <div className="dev-item-actions">
                     <label className="dev-check">
                       <input type="checkbox" checked={answers[index] === true} onChange={(event) => answer(index, event.target.checked)} />
-                      <span>Sudah bisa</span>
+                      <span>{t('dev.canDo')}</span>
                     </label>
                     {answers[index] !== true && (
-                      <button className="dev-tip-btn" onClick={() => setTipFor({ bandIndex: bandIdx, itemIndex: index })}><Lightbulb size={12} /> Tips</button>
+                      <button className="dev-tip-btn" onClick={() => setTipFor({ bandIndex: bandIdx, itemIndex: index })}><Lightbulb size={12} /> {t('dev.tipsBtn')}</button>
                     )}
                   </div>
                 </div>
@@ -622,136 +707,177 @@ export default function App() {
           {complete && (
             <div className={`dev-result ${allYes ? 'pass' : 'consult'}`}>
               {allYes
-                ? '🎉 Perkembangan sesuai usia — semua penanda tercapai. Keep up the stimulation and the monthly Posyandu visits.'
-                : 'Beberapa penanda belum tampak. Buku KIA: bila anak belum bisa salah satu hal di atas, segera bawa ke Puskesmas.'}
+                ? t('dev.result.pass')
+                : t('dev.result.consult')}
             </div>
           )}
         </section>
 
-        <section className="trend-card dev-tips"><span><Sparkles size={21} /></span><div><h3>Stimulation ideas (Buku KIA)</h3><ul>{band.tips.map((tip) => <li key={tip}>{tip}</li>)}</ul></div></section>
+        <section className="trend-card dev-tips"><span><Sparkles size={21} /></span><div><h3>{t('dev.stimulation')}</h3><ul>{(lang === 'id' ? band.tips : band.tipsEn).map((tip) => <li key={tip}>{tip}</li>)}</ul></div></section>
       </div>
     )
   }
 
   const renderGrowth = () => {
     const chartRecords = range === 'six' ? measurements.slice(-6) : measurements
+    // Narrowed for the weight/length branch below (wfh and development render separately)
+    const chartMetric: Metric = metric === 'length' ? 'length' : 'weight'
     return (
       <div className="screen-content growth-screen">
-        <div className="page-header simple"><div><p>VISUAL JOURNEY</p><h1>Growth chart</h1><span>{profile.name} · {ageLabel(profile.birthDate)}</span></div><span className="header-icon"><BarChart3 size={22} /></span></div>
+        <div className="page-header simple"><div><p>{t('charts.eyebrow')}</p><h1>{t('charts.title')}</h1><span>{profile.name} · {ageLabel(profile.birthDate, lang)}</span></div><span className="header-icon"><BarChart3 size={22} /></span></div>
         <div className="metric-switch">
-          <button className={metric === 'weight' ? 'active' : ''} onClick={() => setMetric('weight')}><Scale size={16} /> Weight</button>
-          <button className={metric === 'length' ? 'active' : ''} onClick={() => setMetric('length')}><Ruler size={16} /> Length</button>
-          <button className={metric === 'development' ? 'active' : ''} onClick={() => setMetric('development')}><Baby size={16} /> Development</button>
+          <button className={metric === 'weight' ? 'active' : ''} onClick={() => setMetric('weight')}><Scale size={16} /> {t('metric.weight')}</button>
+          <button className={metric === 'length' ? 'active' : ''} onClick={() => setMetric('length')}><Ruler size={16} /> {t('metric.length')}</button>
+          {activeAgeMonths >= 24 && <button className={metric === 'wfh' ? 'active' : ''} onClick={() => setMetric('wfh')}><Scale size={16} /> {t('metric.wh')}</button>}
+          <button className={metric === 'development' ? 'active' : ''} onClick={() => setMetric('development')}><Baby size={16} /> {t('metric.development')}</button>
         </div>
 
-        {metric === 'development' ? renderDevelopment() : latest && chartRecords.length ? (
+        {metric === 'wfh' && activeAgeMonths >= 24 ? (
+          latest && chartRecords.length ? (
+            <section className="full-chart-card card-surface">
+              <div className="chart-card-header"><div><span>{t('charts.wfh.title')}</span><strong>{latest.weight.toFixed(1)} <small>{t('unit.kg')} · {latest.length.toFixed(1)} {t('unit.cm')}</small></strong></div>{(() => { const gizi = wfhCategory(profile.sex === 'Male' ? 'male' : 'female', latest.length, latest.weight); return gizi ? <span className={`gizi-chip ${gizi.tone}`}>{gizi.id}</span> : null })()}</div>
+              <WeightForHeightChart measurements={chartRecords} profile={profile} lang={lang} />
+              <div className="range-tabs"><button className={range === 'six' ? 'active' : ''} onClick={() => setRange('six')}>{t('charts.last6')}</button><button className={range === 'all' ? 'active' : ''} onClick={() => setRange('all')}>{t('charts.all')}</button></div>
+              <p className="chart-reference">{t('charts.wfh.note', { sex: profile.sex === 'Male' ? t('sex.boys') : t('sex.girls') })}</p>
+            </section>
+          ) : <div className="empty-state"><LineChart size={35} /><h3>{t('charts.empty.title')}</h3><p>{t('charts.empty.body')}</p><button className="primary-button" onClick={() => openAdd()}><Plus size={17} /> {t('history.empty.cta')}</button></div>
+        ) : metric === 'development' ? renderDevelopment() : latest && chartRecords.length ? (
           <>
             <section className="full-chart-card card-surface">
-              <div className="chart-card-header"><div><span>Latest {metric}</span><strong>{latest[metric].toFixed(1)} <small>{metric === 'weight' ? 'kg' : 'cm'}</small></strong></div><span className={`trend-pill${(metric === 'weight' ? weightDelta : lengthDelta) < 0 ? ' down' : ''}`}>{(metric === 'weight' ? weightDelta : lengthDelta) < 0 ? <TrendingDown size={13} /> : <TrendingUp size={13} />} {metric === 'weight' ? `${weightDelta >= 0 ? '+' : ''}${weightDelta.toFixed(1)} kg` : `${lengthDelta >= 0 ? '+' : ''}${lengthDelta.toFixed(1)} cm`}</span></div>
-              <GrowthChart measurements={chartRecords} metric={metric} profile={profile} />
-              <div className="range-tabs"><button className={range === 'six' ? 'active' : ''} onClick={() => setRange('six')}>Last 6 records</button><button className={range === 'all' ? 'active' : ''} onClick={() => setRange('all')}>All records</button></div>
-              {latest && ageMonths(profile.birthDate, latest.date) <= 24 && <p className="chart-reference">Note: these reference lines are based on the WHO Child Growth Standards (2006) for {metric === 'weight' ? 'weight-for-age (kg)' : 'length-for-age (cm)'}, {profile.sex === 'Male' ? 'boys' : 'girls'} aged 0-24 months — adopted in Indonesia via Buku KIA 2024 / Permenkes 2/2020. Red = -2 SD, amber = +1 SD, green = median, thin grey lines = -3, -1, +2, +3 SD.</p>}
+              <div className="chart-card-header"><div><span>{t('charts.latest', { metric: chartMetric === 'weight' ? t('metric.weight') : t('metric.length') })}</span><strong>{latest[chartMetric].toFixed(1)} <small>{chartMetric === 'weight' ? t('unit.kg') : t('unit.cm')}</small></strong></div><span className={`trend-pill${(metric === 'weight' ? weightDelta : lengthDelta) < 0 ? ' down' : ''}`}>{(metric === 'weight' ? weightDelta : lengthDelta) < 0 ? <TrendingDown size={13} /> : <TrendingUp size={13} />} {metric === 'weight' ? `${weightDelta >= 0 ? '+' : ''}${weightDelta.toFixed(1)} ${t('unit.kg')}` : `${lengthDelta >= 0 ? '+' : ''}${lengthDelta.toFixed(1)} ${t('unit.cm')}`}</span></div>
+              <GrowthChart measurements={chartRecords} metric={chartMetric} profile={profile} lang={lang} />
+              <div className="range-tabs"><button className={range === 'six' ? 'active' : ''} onClick={() => setRange('six')}>{t('charts.last6')}</button><button className={range === 'all' ? 'active' : ''} onClick={() => setRange('all')}>{t('charts.all')}</button></div>
+              {latest && ageMonths(profile.birthDate, latest.date) <= 24 && <p className="chart-reference">{t('charts.baby.note', { indicator: metric === 'weight' ? t('charts.indicator.weightBaby') : t('charts.indicator.lengthBaby'), sex: profile.sex === 'Male' ? t('sex.boys') : t('sex.girls') })}</p>}
+              {activeAgeMonths > 24 && <p className="chart-reference">{t('charts.toddler.note', { indicator: metric === 'weight' ? t('charts.indicator.weightToddler') : t('charts.indicator.heightToddler'), sex: profile.sex === 'Male' ? t('sex.boys') : t('sex.girls') })}</p>}
             </section>
-            <section className="trend-card"><span><LineChart size={21} /></span><div><h3>Your measurement trend</h3><p>{chartRecords.length} record{chartRecords.length === 1 ? '' : 's'} shown, from {shortDate(chartRecords[0].date)} to {shortDate(chartRecords[chartRecords.length - 1].date)}. Keep tracking and discuss the trend during health visits.</p></div></section>
+            <section className="trend-card"><span><LineChart size={21} /></span><div><h3>{t('charts.trend.title')}</h3><p>{t('charts.trend.body', { n: chartRecords.length, s: chartRecords.length === 1 ? '' : 's', from: shortDate(chartRecords[0].date, lang), to: shortDate(chartRecords[chartRecords.length - 1].date, lang) })}</p></div></section>
           </>
-        ) : <div className="empty-state"><LineChart size={35} /><h3>Your chart starts here</h3><p>Add a measurement to create the first point.</p><button className="primary-button" onClick={() => openAdd()}><Plus size={17} /> Add measurement</button></div>}
+        ) : <div className="empty-state"><LineChart size={35} /><h3>{t('charts.empty.title')}</h3><p>{t('charts.empty.body')}</p><button className="primary-button" onClick={() => openAdd()}><Plus size={17} /> {t('history.empty.cta')}</button></div>}
 
         {metric !== 'development' && <section className="chart-info card-surface">
-          <button onClick={() => setChartInfoOpen(!chartInfoOpen)} aria-expanded={chartInfoOpen}><span><Info size={17} /> Understanding this chart</span><ChevronRight className={chartInfoOpen ? 'rotated' : ''} size={17} /></button>
-          {chartInfoOpen && <p>Each dot represents one saved measurement. The shaded band is the normal range (-2 SD to +1 SD) from the WHO Child Growth Standards (via Buku KIA 2024), for {profile.sex === 'Male' ? 'boys' : 'girls'} aged 0-2 years, on both the weight and length views. Measurements below the red line or above the amber line are a prompt to consult your Posyandu or Puskesmas — not a diagnosis.</p>}
+          <button onClick={() => setChartInfoOpen(!chartInfoOpen)} aria-expanded={chartInfoOpen}><span><Info size={17} /> {t('charts.info.title')}</span><ChevronRight className={chartInfoOpen ? 'rotated' : ''} size={17} /></button>
+          {chartInfoOpen && <p>{t('charts.info.body', { sex: profile.sex === 'Male' ? t('sex.boys') : t('sex.girls') })}</p>}
         </section>}
         <p className="demo-note">{metric === 'development'
-          ? <><Info size={12} /> Milestones from Buku KIA 2024 (KPSP) · if any answer is "Tidak", consult your Puskesmas</>
-          : <><ShieldCheck size={12} /> Reference: WHO 2006 Child Growth Standards · Buku KIA 2024 · Permenkes 2/2020</>}</p>
+          ? <><Info size={12} /> {t('dev.footer')}</>
+          : <><ShieldCheck size={12} /> {t('charts.footer')}</>}</p>
       </div>
     )
   }
 
   const renderCare = () => (
     <div className="screen-content care-screen">
-      <div className="page-header simple"><div><p>SETTINGS</p><h1>Settings</h1><span>Profile and app preferences</span></div><span className="header-icon"><Settings size={22} /></span></div>
+      <div className="page-header simple"><div><p>{t('settings.eyebrow')}</p><h1>{t('settings.title')}</h1><span>{t('settings.subtitle')}</span></div><span className="header-icon"><Settings size={22} /></span></div>
 
-      <div className="section-heading care-heading"><h3>My babies</h3><span>{babies.length} profile{babies.length === 1 ? '' : 's'}</span></div>
+      <div className="section-heading care-heading"><h3>{t('settings.myBabies')}</h3><span>{t('settings.profiles', { n: babies.length, s: babies.length === 1 ? '' : 's' })}</span></div>
       <section className="settings-card card-surface">
         {babies.map((baby) => (
           <button key={baby.id} className={`setting-row ${baby.id === activeId ? 'active-baby' : ''}`} onClick={() => switchBaby(baby.id)}>
             <img className="row-avatar" src={baby.sex === 'Male' ? './avatars/male.png' : './avatars/female.png'} alt="" />
-            <span><strong>{baby.name}</strong><small>{baby.sex} · {ageLabel(baby.birthDate)}{baby.id === activeId ? ' · Active' : ''}</small></span>
+            <span><strong>{baby.name}</strong><small>{baby.sex === 'Male' ? t('sex.male') : t('sex.female')} · {ageLabel(baby.birthDate, lang)}{baby.id === activeId ? t('settings.active') : ''}</small></span>
             {baby.id === activeId ? <Check size={15} /> : <ChevronRight size={15} />}
           </button>
         ))}
         <button className="setting-row" onClick={() => { setNewBabyDraft({ name: '', birthDate: '', sex: 'Female' }); setNewBabyOpen(true) }}>
           <span className="setting-icon peach"><Plus size={18} /></span>
-          <span><strong>Add a baby</strong><small>Create a new growth record</small></span>
+          <span><strong>{t('settings.addBaby')}</strong><small>{t('settings.addBaby.desc')}</small></span>
           <ChevronRight size={15} />
         </button>
       </section>
 
-      <div className="section-heading care-heading"><h3>General</h3></div>
+      <div className="section-heading care-heading"><h3>{t('settings.general')}</h3></div>
       <section className="settings-card card-surface">
         <button className="setting-row" onClick={() => { setProfileDraft(profile); setProfileOpen(true) }}>
           <span className="setting-icon mint"><User size={18} /></span>
-          <span><strong>Baby profile</strong><small>{profile.name} · {ageLabel(profile.birthDate)}</small></span>
+          <span><strong>{t('settings.babyProfile')}</strong><small>{t('settings.babyProfile.desc', { name: profile.name, age: ageLabel(profile.birthDate, lang) })}</small></span>
           <ChevronRight size={15} />
         </button>
       </section>
 
-      <div className="section-heading care-heading"><h3>Data</h3></div>
+      <div className="section-heading care-heading"><h3>{t('settings.theme')}</h3></div>
+      <section className="settings-card card-surface">
+        {([
+          { id: 'default', label: t('theme.default'), desc: t('theme.default.desc'), colors: ['#0f766e', '#d3f2ed', '#fafaf7'] },
+          { id: 'dark', label: t('theme.dark'), desc: t('theme.dark.desc'), colors: ['#0D2F2E', '#14B8A6', '#F59E0B'] },
+        ] as const).map((option) => (
+          <button key={option.id} className={`setting-row ${theme === option.id ? 'active-baby' : ''}`} onClick={() => setTheme(option.id)}>
+            <span className="theme-dots">{option.colors.map((color) => <i key={color} style={{ background: color }} />)}</span>
+            <span><strong>{option.label}</strong><small>{option.desc}</small></span>
+            {theme === option.id ? <Check size={15} /> : <ChevronRight size={15} />}
+          </button>
+        ))}
+      </section>
+
+      <div className="section-heading care-heading"><h3>{t('settings.language')}</h3></div>
+      <section className="settings-card card-surface">
+        {([
+          { id: 'en', label: t('language.en'), desc: t('language.en.desc') },
+          { id: 'id', label: t('language.id'), desc: t('language.id.desc') },
+        ] as const).map((option) => (
+          <button key={option.id} className={`setting-row ${lang === option.id ? 'active-baby' : ''}`} onClick={() => setLang(option.id)}>
+            <span className="setting-icon mint"><span className="lang-flag">{option.id === 'id' ? 'ID' : 'EN'}</span></span>
+            <span><strong>{option.label}</strong><small>{option.desc}</small></span>
+            {lang === option.id ? <Check size={15} /> : <ChevronRight size={15} />}
+          </button>
+        ))}
+      </section>
+
+      <div className="section-heading care-heading"><h3>{t('settings.data')}</h3></div>
       <section className="settings-card card-surface">
         <button className="setting-row" onClick={exportAllData}>
           <span className="setting-icon mint"><Download size={18} /></span>
-          <span><strong>Export data</strong><small>Save all babies and records as a JSON backup</small></span>
+          <span><strong>{t('data.export')}</strong><small>{t('data.export.desc')}</small></span>
           <ChevronRight size={15} />
         </button>
         <button className="setting-row" onClick={() => importInputRef.current?.click()}>
           <span className="setting-icon peach"><Upload size={18} /></span>
-          <span><strong>Import data</strong><small>Restore from a JSON backup file</small></span>
+          <span><strong>{t('data.import')}</strong><small>{t('data.import.desc')}</small></span>
           <ChevronRight size={15} />
         </button>
         <input ref={importInputRef} type="file" accept="application/json,.json" style={{ display: 'none' }} onChange={(e) => { const file = e.target.files?.[0]; if (file) handleImportFile(file); e.target.value = '' }} />
       </section>
 
-      <div className="privacy-note"><ShieldCheck size={20} /><div><strong>Private by default</strong><p>Entries stay on this device. No account or cloud upload.</p></div></div>
-      <p className="demo-note"><Info size={12} /> Always discuss health concerns with a professional</p>
+      <div className="privacy-note"><ShieldCheck size={20} /><div><strong>{t('settings.privacy.title')}</strong><p>{t('settings.privacy.body')}</p></div></div>
+      <p className="demo-note"><Info size={12} /> {t('settings.disclaimer')}</p>
     </div>
   )
 
   const currentContent = screen === 'home' ? renderHome() : screen === 'add' ? renderAdd() : screen === 'history' ? renderHistory() : screen === 'growth' ? renderGrowth() : renderCare()
 
   return (
-    <main className="app-shell">
+    <main className="app-shell" style={shellStyle}>
       <div className="app-scroll" key={screen}>{currentContent}</div>
 
-            {screen !== 'add' && <nav className="bottom-nav" aria-label="Main navigation">
-              <button className={screen === 'home' ? 'active' : ''} onClick={() => setScreen('home')}><Home size={20} /><span>Home</span></button>
-              <button className={screen === 'history' ? 'active' : ''} onClick={() => setScreen('history')}><ClipboardList size={20} /><span>History</span></button>
-              <button className="add-nav" onClick={() => openAdd()} aria-label="Add measurement"><span><Plus size={24} /></span><small>Add</small></button>
-              <button className={screen === 'growth' ? 'active' : ''} onClick={() => setScreen('growth')}><LineChart size={20} /><span>Charts</span></button>
-              <button className={screen === 'care' ? 'active' : ''} onClick={() => setScreen('care')}><Settings size={20} /><span>Settings</span></button>
+            {screen !== 'add' && <nav className="bottom-nav" aria-label={t('nav.aria')}>
+              <button className={screen === 'home' ? 'active' : ''} onClick={() => setScreen('home')}><Home size={20} /><span>{t('nav.home')}</span></button>
+              <button className={screen === 'history' ? 'active' : ''} onClick={() => setScreen('history')}><ClipboardList size={20} /><span>{t('nav.history')}</span></button>
+              <button className="add-nav" onClick={() => openAdd()} aria-label={t('aria.addMeasurement')}><span><Plus size={24} /></span><small>{t('nav.add')}</small></button>
+              <button className={screen === 'growth' ? 'active' : ''} onClick={() => setScreen('growth')}><LineChart size={20} /><span>{t('nav.charts')}</span></button>
+              <button className={screen === 'care' ? 'active' : ''} onClick={() => setScreen('care')}><Settings size={20} /><span>{t('nav.settings')}</span></button>
             </nav>}
 
             {toast && <div className="app-toast" role="status"><CheckCircle2 size={16} />{toast}</div>}
 
-            {importPayload && <div className="modal-backdrop"><div className="confirm-dialog"><span className="dialog-icon"><Upload size={22} /></span><h3>Import backup?</h3><p>{importPayload.babies.length} baby profile{importPayload.babies.length === 1 ? '' : 's'} from {shortDate(importPayload.exportedAt.slice(0, 10))}. Babies with the same profile ID will be replaced.</p><div><button onClick={() => setImportPayload(null)}>Cancel</button><button className="primary-button" onClick={confirmImport}>Import</button></div></div></div>}
+            {importPayload && <div className="modal-backdrop"><div className="confirm-dialog"><span className="dialog-icon"><Upload size={22} /></span><h3>{t('dialog.import.title')}</h3><p>{t('dialog.import.body', { n: importPayload.babies.length, s: importPayload.babies.length === 1 ? '' : 's', date: shortDate(importPayload.exportedAt.slice(0, 10), lang) })}</p><div><button onClick={() => setImportPayload(null)}>{t('dialog.cancel')}</button><button className="primary-button" onClick={confirmImport}>{t('dialog.import.confirm')}</button></div></div></div>}
 
-            {deleteId && <div className="modal-backdrop"><div className="confirm-dialog"><span className="dialog-icon"><Trash2 size={22} /></span><h3>Delete this record?</h3><p>This measurement will be removed from {profile.name}’s history.</p><div><button onClick={() => setDeleteId(null)}>Cancel</button><button className="danger-button" onClick={removeMeasurement}>Delete</button></div></div></div>}
+            {deleteId && <div className="modal-backdrop"><div className="confirm-dialog"><span className="dialog-icon"><Trash2 size={22} /></span><h3>{t('dialog.deleteRecord.title')}</h3><p>{t('dialog.deleteRecord.body', { name: profile.name })}</p><div><button onClick={() => setDeleteId(null)}>{t('dialog.cancel')}</button><button className="danger-button" onClick={removeMeasurement}>{t('dialog.delete')}</button></div></div></div>}
 
             {newBabyOpen && <div className="modal-backdrop"><form className="profile-dialog" onSubmit={saveNewBaby}>
-              <div className="dialog-heading"><div><h3>Add a baby</h3><p>A separate growth record will be created</p></div><button type="button" className="icon-button soft" onClick={() => setNewBabyOpen(false)}><X size={18} /></button></div>
-              <label><span className="field-label">Baby&apos;s name</span><input value={newBabyDraft.name} onChange={(e) => setNewBabyDraft({ ...newBabyDraft, name: e.target.value })} /></label>
-              <label><span className="field-label">Date of birth</span><input type="date" max={today()} value={newBabyDraft.birthDate} onChange={(e) => setNewBabyDraft({ ...newBabyDraft, birthDate: e.target.value })} /></label>
-              <span className="field-label">Sex</span>
-              <div className="segmented-control">{(['Female', 'Male'] as const).map((sex) => <button type="button" key={sex} className={newBabyDraft.sex === sex ? 'active' : ''} onClick={() => setNewBabyDraft({ ...newBabyDraft, sex })}>{newBabyDraft.sex === sex && <Check size={14} />}{sex}</button>)}</div>
-              <button className="primary-button" type="submit" disabled={!newBabyDraft.name.trim() || !newBabyDraft.birthDate}>Add baby</button>
+              <div className="dialog-heading"><div><h3>{t('dialog.addBaby.title')}</h3><p>{t('dialog.addBaby.body')}</p></div><button type="button" className="icon-button soft" onClick={() => setNewBabyOpen(false)}><X size={18} /></button></div>
+              <label><span className="field-label">{t('field.babyName')}</span><input value={newBabyDraft.name} onChange={(e) => setNewBabyDraft({ ...newBabyDraft, name: e.target.value })} /></label>
+              <label><span className="field-label">{t('field.dob')}</span><input type="date" max={today()} value={newBabyDraft.birthDate} onChange={(e) => setNewBabyDraft({ ...newBabyDraft, birthDate: e.target.value })} /></label>
+              <span className="field-label">{t('field.sex')}</span>
+              <div className="segmented-control">{(['Female', 'Male'] as const).map((sex) => <button type="button" key={sex} className={newBabyDraft.sex === sex ? 'active' : ''} onClick={() => setNewBabyDraft({ ...newBabyDraft, sex })}>{newBabyDraft.sex === sex && <Check size={14} />}{sex === 'Female' ? t('sex.female') : t('sex.male')}</button>)}</div>
+              <button className="primary-button" type="submit" disabled={!newBabyDraft.name.trim() || !newBabyDraft.birthDate}>{t('dialog.addBaby.confirm')}</button>
             </form></div>}
 
-            {profileOpen && <div className="modal-backdrop"><form className="profile-dialog" onSubmit={(event) => { event.preventDefault(); if (!profileDraft.name.trim() || !profileDraft.birthDate) return; setBabies((current) => current.map((baby) => baby.id === activeId ? { ...baby, ...profileDraft, name: profileDraft.name.trim() } : baby)); setProfileOpen(false); setToast('Baby profile updated') }}>
-              <div className="dialog-heading"><div><h3>Baby profile</h3><p>Basic details for the growth record</p></div><button type="button" className="icon-button soft" onClick={() => setProfileOpen(false)}><X size={18} /></button></div>
-              <label><span className="field-label">Baby’s name</span><input value={profileDraft.name} onChange={(e) => setProfileDraft({ ...profileDraft, name: e.target.value })} /></label>
-              <label><span className="field-label">Date of birth</span><input type="date" max={today()} value={profileDraft.birthDate} onChange={(e) => setProfileDraft({ ...profileDraft, birthDate: e.target.value })} /></label>
-              <span className="field-label">Sex for growth reference</span><div className="segmented-control">{(['Female', 'Male'] as const).map((sex) => <button type="button" key={sex} className={profileDraft.sex === sex ? 'active' : ''} onClick={() => setProfileDraft({ ...profileDraft, sex })}>{profileDraft.sex === sex && <Check size={14} />}{sex}</button>)}</div>
-              <button className="danger-link-button" type="button" onClick={() => setBabyDeleteOpen(true)}><Trash2 size={14} /> Delete this profile</button>
-              <button className="primary-button" type="submit">Save profile</button>
+            {profileOpen && <div className="modal-backdrop"><form className="profile-dialog" onSubmit={(event) => { event.preventDefault(); if (!profileDraft.name.trim() || !profileDraft.birthDate) return; setBabies((current) => current.map((baby) => baby.id === activeId ? { ...baby, ...profileDraft, name: profileDraft.name.trim() } : baby)); setProfileOpen(false); setToast(t('toast.profile.updated')) }}>
+              <div className="dialog-heading"><div><h3>{t('dialog.profile.title')}</h3><p>{t('dialog.profile.body')}</p></div><button type="button" className="icon-button soft" onClick={() => setProfileOpen(false)}><X size={18} /></button></div>
+              <label><span className="field-label">{t('field.babyName')}</span><input value={profileDraft.name} onChange={(e) => setProfileDraft({ ...profileDraft, name: e.target.value })} /></label>
+              <label><span className="field-label">{t('field.dob')}</span><input type="date" max={today()} value={profileDraft.birthDate} onChange={(e) => setProfileDraft({ ...profileDraft, birthDate: e.target.value })} /></label>
+              <span className="field-label">{t('field.dob.growthRef')}</span><div className="segmented-control">{(['Female', 'Male'] as const).map((sex) => <button type="button" key={sex} className={profileDraft.sex === sex ? 'active' : ''} onClick={() => setProfileDraft({ ...profileDraft, sex })}>{profileDraft.sex === sex && <Check size={14} />}{sex === 'Female' ? t('sex.female') : t('sex.male')}</button>)}</div>
+              <button className="danger-link-button" type="button" onClick={() => setBabyDeleteOpen(true)}><Trash2 size={14} /> {t('dialog.profile.delete')}</button>
+              <button className="primary-button" type="submit">{t('dialog.profile.save')}</button>
             </form></div>}
 
             {tipFor && (() => {
@@ -759,19 +885,19 @@ export default function App() {
               return (
                 <div className="modal-backdrop" onClick={() => setTipFor(null)}>
                   <div className="tip-dialog" onClick={(event) => event.stopPropagation()}>
-                    <span className={`tip-domain ${tipItem.domain}`}>{domainLabels[tipItem.domain]}</span>
-                    <h3>{tipItem.id}</h3>
-                    <p className="tip-en">{tipItem.en}</p>
-                    <div className="tip-body"><Lightbulb size={15} /><p>{tipItem.tip.id}</p></div>
-                    <p className="tip-en">{tipItem.tip.en}</p>
-                    <p className="tip-note">Lakukan 5–10 menit, beberapa kali sehari. Bila setelah beberapa minggu stimulasi penanda belum tampak, konsultasikan ke Posyandu/Puskesmas.</p>
-                    <button className="primary-button" onClick={() => setTipFor(null)}>Mengerti</button>
+                    <span className={`tip-domain ${tipItem.domain}`}>{lang === 'id' ? domainLabels[tipItem.domain] : domainLabelsEn[tipItem.domain]}</span>
+                    <h3>{lang === 'id' ? tipItem.id : tipItem.en}</h3>
+                    <p className="tip-en">{lang === 'id' ? tipItem.en : tipItem.id}</p>
+                    <div className="tip-body"><Lightbulb size={15} /><p>{lang === 'id' ? tipItem.tip.id : tipItem.tip.en}</p></div>
+                    <p className="tip-en">{lang === 'id' ? tipItem.tip.en : tipItem.tip.id}</p>
+                    <p className="tip-note">{t('dialog.tip.duration')}</p>
+                    <button className="primary-button" onClick={() => setTipFor(null)}>{t('dialog.tip.gotIt')}</button>
                   </div>
                 </div>
               )
             })()}
 
-            {babyDeleteOpen && <div className="modal-backdrop"><div className="confirm-dialog"><span className="dialog-icon"><Trash2 size={22} /></span><h3>Delete {profile.name}&apos;s profile?</h3><p>All of {profile.name}&apos;s measurements will be removed. This cannot be undone.</p><div><button onClick={() => setBabyDeleteOpen(false)}>Cancel</button><button className="danger-button" onClick={removeBaby}>Delete</button></div></div></div>}
+            {babyDeleteOpen && <div className="modal-backdrop"><div className="confirm-dialog"><span className="dialog-icon"><Trash2 size={22} /></span><h3>{t('dialog.deleteProfile.title', { name: profile.name })}</h3><p>{t('dialog.deleteProfile.body', { name: profile.name })}</p><div><button onClick={() => setBabyDeleteOpen(false)}>{t('dialog.cancel')}</button><button className="danger-button" onClick={removeBaby}>{t('dialog.delete')}</button></div></div></div>}
     </main>
   )
 }

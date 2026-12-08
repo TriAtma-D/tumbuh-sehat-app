@@ -20,11 +20,16 @@ const EXCLUDE = new Set([
   'package-lock.json',
   'android/gradle/wrapper/LICENSE.gradle',
   'android/gradle/wrapper/NOTICE.gradle',
+  // generated WHO reference tables: pure numeric data, blows the request token limit
+  'src/data/kmsWeightForAge.ts',
+  'src/data/whoHeightForAge.ts',
+  'src/data/whoWeightForHeight.ts',
+  'src/data/whoLengthForAge.ts',
 ])
 
 const files = execSync('git ls-files', { cwd: root, encoding: 'utf8' })
   .split('\n').filter(Boolean)
-  .filter((f) => !EXCLUDE.has(f) && !/\.(png|jpg|jar|pdf|aab|apk)$/i.test(f))
+  .filter((f) => !EXCLUDE.has(f) && !/\.(png|jpg|jar|pdf|aab|apk|xlsx)$/i.test(f))
 
 const read = async (f) => {
   try { return await readFile(path.join(root, f), 'utf8') } catch { return '' }
